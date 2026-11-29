@@ -382,9 +382,7 @@ class DemoProperty {
       required this.sizeSqft,
       this.address = '',
       this.locationAreaId,
-      this.locationPinLink = '',
-      this.cleaningWindowStart = const TimeOfDay(hour: 8, minute: 0),
-      this.cleaningWindowEnd = const TimeOfDay(hour: 18, minute: 0)});
+      this.locationPinLink = ''});
   final String id;
   final String unit;
   final String tower;
@@ -393,9 +391,6 @@ class DemoProperty {
   final String address;
   final String? locationAreaId;
   final String locationPinLink;
-  // Local preview fixture until rental-unit availability is persisted.
-  final TimeOfDay cleaningWindowStart;
-  final TimeOfDay cleaningWindowEnd;
   String get display => 'Unit $unit, $tower';
 
   DemoProperty copyWith({
@@ -404,8 +399,6 @@ class DemoProperty {
     int? bedrooms,
     int? sizeSqft,
     String? address,
-    TimeOfDay? cleaningWindowStart,
-    TimeOfDay? cleaningWindowEnd,
   }) =>
       DemoProperty(
         id: id,
@@ -416,8 +409,6 @@ class DemoProperty {
         address: address ?? this.address,
         locationAreaId: locationAreaId,
         locationPinLink: locationPinLink,
-        cleaningWindowStart: cleaningWindowStart ?? this.cleaningWindowStart,
-        cleaningWindowEnd: cleaningWindowEnd ?? this.cleaningWindowEnd,
       );
 
   static const List<DemoProperty> all = [

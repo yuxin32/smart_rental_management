@@ -3,10 +3,14 @@
 // The caller owns the binding's refresh, active state and disposal lifecycle.
 
 import 'package:flutter/material.dart';
+import '../widgets/provider_request_response_actions.dart';
 import 'package:intl/intl.dart';
 import '../main.dart';
 import '../models/demo_data.dart';
 import '../services/backend/workspace_binding.dart';
+import '../services/backend/provider_application_repository.dart';
+import '../widgets/provider_application_panel.dart';
+import 'workspace_profile.dart';
 import '../widgets/snapshot_refresh_notice.dart';
 import '../services/booking_store.dart';
 import '../theme/app_theme.dart';
@@ -53,13 +57,29 @@ class _ProviderInboxScreenState extends State<ProviderInboxScreen>
   late TabController _tab;
   String _navTab = 'inbox';
   FilterResult _filter = FilterResult.empty;
+  bool _openingFilter = false;
   final _searchCtrl = TextEditingController();
   final _guideOverview = GlobalKey();
   final _guideNavigation = GlobalKey();
   final _guideRequest = GlobalKey();
+  final _guideNewTab = GlobalKey();
+  DemoBooking? get _guideBooking =>
+      _filterBookings(_bookings, _InboxTab.newRequests)
+          .where(
+            (b) => b.scheduledStart
+                .subtract(Duration(hours: _connected ? 8 : 0))
+                .isAfter(DateTime.now()),
+          )
+          .firstOrNull;
   String _searchQuery = '';
 
   bool get _connected => widget.binding != null;
+  bool get _awaitingReview =>
+      _connected &&
+      const {
+        'pending',
+        'changes_requested',
+      }.contains(widget.binding?.providerProfile?['approval_status']);
 
   List<DemoBooking> get _bookings {
     final binding = widget.binding;
@@ -87,7 +107,9 @@ class _ProviderInboxScreenState extends State<ProviderInboxScreen>
       case 'approved':
         return 'Approved';
       case 'pending':
-        return 'Approval pending';
+        return 'Awaiting approval';
+      case 'changes_requested':
+        return 'Changes requested';
       case 'rejected':
         return 'Not approved';
       case 'suspended':
@@ -115,10 +137,11 @@ class _ProviderInboxScreenState extends State<ProviderInboxScreen>
     var out = _connected
         ? source.toList()
         : source
-            .where(
-              (b) => b.providerName == (widget.provider?.name ?? 'Provider A'),
-            )
-            .toList();
+              .where(
+                (b) =>
+                    b.providerName == (widget.provider?.name ?? 'Provider A'),
+              )
+              .toList();
     if (tab == _InboxTab.newRequests) {
       out = out.where((b) => b.status == BookingStatus.pending).toList();
     } else if (tab == _InboxTab.active) {
@@ -160,7 +183,10 @@ class _ProviderInboxScreenState extends State<ProviderInboxScreen>
     );
   }
 
-  Future<void> _openDetail(DemoBooking b) async {
+  Future<void> _openDetail(
+    DemoBooking b, {
+    bool showResponseGuide = false,
+  }) async {
     if (!_connected) {
       final current = AppProviders.of(context).bookingStore.byId(b.id) ?? b;
       Navigator.of(context).push(
@@ -180,13 +206,19 @@ class _ProviderInboxScreenState extends State<ProviderInboxScreen>
       return;
     }
     try {
-      await actions.booking(context, b.id);
+      await actions.booking(
+        context,
+        b.id,
+        showResponseGuide: showResponseGuide,
+      );
       if (mounted) await widget.binding?.refresh();
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Could not open this booking. Please try again.'),
-        ));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not open this booking. Please try again.'),
+          ),
+        );
       }
     }
   }
@@ -207,8 +239,11 @@ class _ProviderInboxScreenState extends State<ProviderInboxScreen>
             await actions.schedule(context);
           } catch (_) {
             if (mounted)
-              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                  content: Text('Could not open schedule. Please try again.')));
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Could not open schedule. Please try again.'),
+                ),
+              );
           }
         } else {
           _unavailable('Schedule');
@@ -223,9 +258,11 @@ class _ProviderInboxScreenState extends State<ProviderInboxScreen>
             if (mounted) await widget.binding?.refresh();
           } catch (_) {
             if (mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                content: Text('Could not open profile. Please try again.'),
-              ));
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Could not open profile. Please try again.'),
+                ),
+              );
             }
           }
         } else {
@@ -239,8 +276,11 @@ class _ProviderInboxScreenState extends State<ProviderInboxScreen>
             await actions.earnings(context);
           } catch (_) {
             if (mounted)
-              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                  content: Text('Could not open earnings. Please try again.')));
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Could not open earnings. Please try again.'),
+                ),
+              );
           }
         } else {
           _unavailable('Earnings');
@@ -261,11 +301,13 @@ class _ProviderInboxScreenState extends State<ProviderInboxScreen>
       case 'about':
         final actions = widget.actions;
         if (actions == null) {
-          _unavailable(id == 'about'
-              ? 'About & help'
-              : id == 'messages'
-                  ? 'Messages'
-                  : 'Notifications');
+          _unavailable(
+            id == 'about'
+                ? 'About & help'
+                : id == 'messages'
+                ? 'Messages'
+                : 'Notifications',
+          );
           break;
         }
         try {
@@ -280,23 +322,24 @@ class _ProviderInboxScreenState extends State<ProviderInboxScreen>
           }
         } catch (_) {
           if (mounted)
-            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                content: Text('Could not open this page. Please try again.')));
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Could not open this page. Please try again.'),
+              ),
+            );
         }
         break;
       default:
-        _unavailable(
-          switch (id) {
-            'schedule' => 'Schedule',
-            'earnings' => 'Earnings',
-            'messages' => 'Messages',
-            'stats' => 'Provider statistics',
-            'notifications' => 'Notifications',
-            'about' => 'About & help',
-            'switch-role' => 'Switch role',
-            _ => id,
-          },
-        );
+        _unavailable(switch (id) {
+          'schedule' => 'Schedule',
+          'earnings' => 'Earnings',
+          'messages' => 'Messages',
+          'stats' => 'Provider statistics',
+          'notifications' => 'Notifications',
+          'about' => 'About & help',
+          'switch-role' => 'Switch role',
+          _ => id,
+        });
         break;
     }
   }
@@ -374,7 +417,8 @@ class _ProviderInboxScreenState extends State<ProviderInboxScreen>
         await Navigator.of(context).push(
           MaterialPageRoute(
             builder: (_) => ProviderProfileScreen(
-              provider: app.providerStore.currentProvider ??
+              provider:
+                  app.providerStore.currentProvider ??
                   widget.provider ??
                   DemoProvider.seeded().first,
               onSettings: (page) => _navigate(page),
@@ -393,18 +437,21 @@ class _ProviderInboxScreenState extends State<ProviderInboxScreen>
         if (updated != null && mounted) setState(() {});
         break;
       case 'messages':
-        await Navigator.of(context)
-            .push(MaterialPageRoute(builder: (_) => const ChatListScreen()));
+        await Navigator.of(
+          context,
+        ).push(MaterialPageRoute(builder: (_) => const ChatListScreen()));
         break;
       case 'stats':
-        await Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => const ProviderStatsScreen()),
-        );
+        await Navigator.of(
+          context,
+        ).push(MaterialPageRoute(builder: (_) => const ProviderStatsScreen()));
         break;
       case 'about':
-        await Navigator.of(context).push(MaterialPageRoute(
-            builder: (_) =>
-                AboutScreen(prototypeSupport: app.prototypeSupport)));
+        await Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => AboutScreen(prototypeSupport: app.prototypeSupport),
+          ),
+        );
         break;
       case 'notifications':
         await Navigator.of(context).push(
@@ -414,15 +461,22 @@ class _ProviderInboxScreenState extends State<ProviderInboxScreen>
         );
         break;
       case 'appearance':
-        await Navigator.of(context).push(MaterialPageRoute<void>(
-            builder: (_) => const AppearanceSettingsScreen()));
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => const AppearanceSettingsScreen(),
+          ),
+        );
         break;
       case 'privacy':
-        await Navigator.of(context).push(MaterialPageRoute<void>(
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
             builder: (_) => PrivacySecurityScreen(
-                email: UserSessionAccess.of(context).email,
-                role: 'Cleaning Service Provider',
-                onSignOut: () => _onPreviewNav('sign-out'))));
+              email: UserSessionAccess.of(context).email,
+              role: 'Cleaning Service Provider',
+              onSignOut: () => _onPreviewNav('sign-out'),
+            ),
+          ),
+        );
         break;
       case 'sign-out':
         UserSessionAccess.of(context).signOut();
@@ -431,24 +485,60 @@ class _ProviderInboxScreenState extends State<ProviderInboxScreen>
     }
   }
 
-  void _openFilter() async {
-    Haptics.light();
+  List<String> _filterProperties() {
     final all = _connected
         ? _bookings
         : _bookings.where(
             (b) => b.providerName == (widget.provider?.name ?? 'Provider A'),
           );
-    final properties = all.map((b) => b.property).toSet().toList()..sort();
-    final result = await showModalBottomSheet<FilterResult>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Theme.of(context).colorScheme.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => FilterSheet(initial: _filter, properties: properties),
-    );
-    if (result != null && mounted) setState(() => _filter = result);
+    return all
+        .map((b) => b.property)
+        .where((name) => name.trim().isNotEmpty)
+        .toSet()
+        .toList()
+      ..sort();
+  }
+
+  void _openFilter() async {
+    if (_openingFilter) return;
+    _openingFilter = true;
+    Haptics.light();
+    try {
+      // Opening a modal suspends the Inbox route's live feed. Finish an
+      // initial load first so the sheet cannot freeze an empty option list.
+      if (_connected && widget.binding!.loading && _bookings.isEmpty) {
+        await widget.binding!.refresh();
+      }
+      if (!mounted) return;
+      final changes = widget.binding ?? AppProviders.of(context).bookingStore;
+      final result = await showModalBottomSheet<FilterResult>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Theme.of(context).colorScheme.surface,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+        builder: (ctx) => AnimatedBuilder(
+          animation: changes,
+          builder: (context, _) {
+            final properties = _filterProperties();
+            return FilterSheet(
+              initial: _filter,
+              properties: properties,
+              propertyEnabled: properties.isNotEmpty,
+              propertyHint: properties.isNotEmpty
+                  ? null
+                  : _connected && widget.binding!.error != null
+                  ? 'Could not load properties. Close and refresh Inbox.'
+                  : 'Properties appear after you receive a cleaning request.',
+            );
+          },
+        ),
+      );
+      if (result != null && mounted) setState(() => _filter = result);
+    } finally {
+      _openingFilter = false;
+    }
   }
 
   @override
@@ -467,39 +557,70 @@ class _ProviderInboxScreenState extends State<ProviderInboxScreen>
     return Scaffold(
       appBar: _buildAppBar(context),
       body: CoachMarkOverlay(
-        setId: 'provider_inbox_v1',
-        marks: [
-          CoachMark(
-            id: 'earnings',
-            icon: Icons.account_balance_wallet,
-            title: 'Your work overview',
-            body:
-                'See incoming requests and upcoming jobs. Open Earnings to review your completed cleaning fees.',
-            targetKey: _guideOverview,
-            accent: AppColors.primary,
-            alignment: CoachMarkAlignment.topLeft,
-          ),
-          CoachMark(
-            id: 'tabs',
-            icon: Icons.tab,
-            title: 'Your main pages',
-            body:
-                'Use Inbox, Schedule, Earnings and Profile to move between your work, calendar, income and settings.',
-            targetKey: _guideNavigation,
-            accent: AppColors.primary,
-            alignment: CoachMarkAlignment.bottomCenter,
-          ),
-          CoachMark(
-            id: 'accept',
-            icon: Icons.check_circle,
-            title: 'Review a new request',
-            body:
-                'Open a request card to check the job details, then choose Accept request or Decline.',
-            targetKey: _guideRequest,
-            accent: AppColors.primary,
-            alignment: CoachMarkAlignment.topRight,
-          ),
-        ],
+        setId: 'provider_inbox_v2',
+        marks:
+            _connected &&
+                (_awaitingReview ||
+                    widget.binding!.error != null ||
+                    (widget.binding!.loading && _bookings.isEmpty))
+            ? []
+            : [
+                CoachMark(
+                  id: 'earnings',
+                  progressLabel: _guideBooking != null && _connected
+                      ? '1 / 4'
+                      : null,
+                  icon: Icons.account_balance_wallet,
+                  title: 'Your work overview',
+                  body:
+                      'See incoming requests and upcoming jobs. Open Earnings to review your completed cleaning fees.',
+                  targetKey: _guideOverview,
+                  accent: AppColors.primary,
+                  alignment: CoachMarkAlignment.topLeft,
+                ),
+                CoachMark(
+                  id: 'tabs',
+                  progressLabel: _guideBooking != null && _connected
+                      ? '2 / 4'
+                      : null,
+                  icon: Icons.tab,
+                  title: 'Your main pages',
+                  body:
+                      'Use Inbox, Schedule, Earnings and Profile to move between your work, calendar, income and settings.',
+                  targetKey: _guideNavigation,
+                  accent: AppColors.primary,
+                  alignment: CoachMarkAlignment.bottomCenter,
+                ),
+                CoachMark(
+                  id: 'accept',
+                  icon: Icons.check_circle,
+                  title: _guideBooking == null
+                      ? 'Where new requests appear'
+                      : 'Open a new request',
+                  body: _guideBooking == null
+                      ? 'New requests appear here. When one arrives, open its card to review and reply.'
+                      : 'Open a new request card to review the rental unit, time and cleaning fee. Accept request and Decline are inside Booking details.',
+                  targetKey: _guideBooking == null
+                      ? _guideNewTab
+                      : _guideRequest,
+                  fallbackTargetKey: _guideNewTab,
+                  illustration: RequestReplyIllustration(
+                    example: _guideBooking == null,
+                  ),
+                  progressLabel: _guideBooking != null && _connected
+                      ? '3 / 4'
+                      : null,
+                  onNext: _guideBooking != null && _connected
+                      ? () async {
+                          final request = _guideBooking;
+                          if (mounted && request != null)
+                            await _openDetail(request, showResponseGuide: true);
+                        }
+                      : null,
+                  accent: AppColors.primary,
+                  alignment: CoachMarkAlignment.topRight,
+                ),
+              ],
         child: _buildContent(context),
       ),
       bottomNavigationBar: ProviderBottomNav(
@@ -520,8 +641,9 @@ class _ProviderInboxScreenState extends State<ProviderInboxScreen>
       actions: [
         IconButton(
           tooltip: 'Messages',
-          icon:
-              const MessageUnreadBadge(child: Icon(Icons.chat_bubble_outline)),
+          icon: const MessageUnreadBadge(
+            child: Icon(Icons.chat_bubble_outline),
+          ),
           onPressed: () => _navigate('messages'),
         ),
         IconButton(
@@ -548,37 +670,48 @@ class _ProviderInboxScreenState extends State<ProviderInboxScreen>
   }
 
   TabBar _buildTabs(BuildContext context) => TabBar(
-        controller: _tab,
-        isScrollable: false,
-        labelColor: Theme.of(context).colorScheme.primary,
-        unselectedLabelColor: SemanticColors.of(context).textSecondary,
-        indicatorColor: Theme.of(context).colorScheme.primary,
-        indicatorWeight: 2.5,
-        labelStyle: const TextStyle(
-            fontFamily: 'Inter', fontSize: 12, fontWeight: FontWeight.w600),
-        unselectedLabelStyle: const TextStyle(
-            fontFamily: 'Inter', fontSize: 12, fontWeight: FontWeight.w600),
-        tabs: [
-          Tab(
-            text:
-                'New (${_count(_filterBookings(_bookings, _InboxTab.newRequests).length)})',
-          ),
-          Tab(
-            text:
-                'Active (${_count(_filterBookings(_bookings, _InboxTab.active).length)})',
-          ),
-          Tab(
-            text:
-                'Done (${_count(_filterBookings(_bookings, _InboxTab.completed).length)})',
-          ),
-          const Tab(text: 'All'),
-        ],
-      );
+    controller: _tab,
+    isScrollable: false,
+    labelColor: Theme.of(context).colorScheme.primary,
+    unselectedLabelColor: SemanticColors.of(context).textSecondary,
+    indicatorColor: Theme.of(context).colorScheme.primary,
+    indicatorWeight: 2.5,
+    labelStyle: const TextStyle(
+      fontFamily: 'Inter',
+      fontSize: 12,
+      fontWeight: FontWeight.w600,
+    ),
+    unselectedLabelStyle: const TextStyle(
+      fontFamily: 'Inter',
+      fontSize: 12,
+      fontWeight: FontWeight.w600,
+    ),
+    tabs: [
+      Tab(
+        key: _guideNewTab,
+        text:
+            'New (${_count(_filterBookings(_bookings, _InboxTab.newRequests).length)})',
+      ),
+      Tab(
+        text:
+            'Active (${_count(_filterBookings(_bookings, _InboxTab.active).length)})',
+      ),
+      Tab(
+        text:
+            'Done (${_count(_filterBookings(_bookings, _InboxTab.completed).length)})',
+      ),
+      const Tab(text: 'All'),
+    ],
+  );
 
   List<DemoBooking> storeForCount(BuildContext context) =>
       _connected ? _bookings : AppProviders.of(context).bookingStore.bookings;
 
   Widget _buildContent(BuildContext context) {
+    final profile = widget.binding?.providerProfile;
+    if (_awaitingReview) {
+      return _buildApprovalInbox(context, profile!);
+    }
     final sem = SemanticColors.of(context);
     final content = NestedScrollView(
       physics: _connected ? const AlwaysScrollableScrollPhysics() : null,
@@ -597,13 +730,19 @@ class _ProviderInboxScreenState extends State<ProviderInboxScreen>
               decoration: InputDecoration(
                 hintText: 'Search by property or service...',
                 hintStyle: TextStyle(fontSize: 13, color: sem.textTertiary),
-                prefixIcon:
-                    Icon(Icons.search, size: 20, color: sem.textSecondary),
+                prefixIcon: Icon(
+                  Icons.search,
+                  size: 20,
+                  color: sem.textSecondary,
+                ),
                 suffixIcon: _searchQuery.isEmpty
                     ? null
                     : IconButton(
-                        icon: Icon(Icons.close,
-                            size: 18, color: sem.textSecondary),
+                        icon: Icon(
+                          Icons.close,
+                          size: 18,
+                          color: sem.textSecondary,
+                        ),
                         onPressed: () {
                           _searchCtrl.clear();
                           setState(() => _searchQuery = '');
@@ -612,8 +751,10 @@ class _ProviderInboxScreenState extends State<ProviderInboxScreen>
                 filled: true,
                 fillColor: sem.surface,
                 isDense: true,
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(10),
                   borderSide: BorderSide(color: sem.border),
@@ -671,6 +812,119 @@ class _ProviderInboxScreenState extends State<ProviderInboxScreen>
       notificationPredicate: (notification) =>
           notification.metrics.axis == Axis.vertical,
       child: content,
+    );
+  }
+
+  Widget _buildApprovalInbox(
+    BuildContext context,
+    Map<String, dynamic> profile,
+  ) {
+    final backend = widget.binding?.backend;
+    final name = profile['full_name'] as String?;
+    return RefreshIndicator(
+      onRefresh: widget.binding!.refresh,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        physics: const AlwaysScrollableScrollPhysics(),
+        children: [
+          Container(
+            padding: const EdgeInsets.all(22),
+            decoration: BoxDecoration(
+              gradient: AppTheme.heroGradient(context),
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.work_outline, color: Colors.white),
+                    const Spacer(),
+                    Flexible(
+                      child: Text(
+                        _approval,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  name == null || name.isEmpty ? 'Your provider profile' : name,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  profile['service_area'] as String? ?? '',
+                  style: const TextStyle(color: Colors.white70),
+                ),
+              ],
+            ),
+          ),
+          if (!widget.showShell) _buildTabs(context),
+          const SizedBox(height: 20),
+          if (backend == null)
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  children: [
+                    Icon(
+                      Icons.lock_outline,
+                      size: 30,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      profile['approval_status'] == 'changes_requested'
+                          ? 'Update your application'
+                          : 'Your application is under review',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    const Text(
+                      'New requests become available after Admin approves your profile.',
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          const SizedBox(height: 12),
+          if (backend != null)
+            ProviderApplicationPanel(
+              load: ProviderApplicationRepository(backend).mine,
+              resubmit: ProviderApplicationRepository(backend).resubmit,
+              onStatusChanged: widget.binding!.refresh,
+              showSetup: true,
+              onEditProfile: () => Navigator.of(context).push<void>(
+                MaterialPageRoute(
+                  builder: (_) =>
+                      WorkspaceProfile(backend: backend, edit: true),
+                ),
+              ),
+              onServices: () => widget.actions?.providerSetup(context),
+            )
+          else ...[
+            ListTile(
+              title: const Text('Profile details'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _navigate('profile'),
+            ),
+          ],
+        ],
+      ),
     );
   }
 
@@ -753,15 +1007,17 @@ class _ProviderInboxScreenState extends State<ProviderInboxScreen>
                             ),
                             decoration: BoxDecoration(
                               color: Colors.white.withOpacity(0.14),
-                              borderRadius:
-                                  BorderRadius.circular(AppRadius.pill),
+                              borderRadius: BorderRadius.circular(
+                                AppRadius.pill,
+                              ),
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Icon(
                                   Icons.circle,
-                                  color: !_connected ||
+                                  color:
+                                      !_connected ||
                                           profile?['approval_status'] ==
                                               'approved'
                                       ? AppColors.onlineDot
@@ -893,9 +1149,10 @@ class _ProviderInboxScreenState extends State<ProviderInboxScreen>
           ),
           if (binding != null) ...[
             SnapshotRefreshNotice(
-                refreshing: binding.refreshing,
-                failed: binding.refreshError != null,
-                onRetry: binding.refresh),
+              refreshing: binding.refreshing,
+              failed: binding.refreshError != null,
+              onRetry: binding.refresh,
+            ),
             if (binding.loading) ...[
               const SizedBox(height: 8),
               const LinearProgressIndicator(semanticsLabel: 'Loading inbox'),
@@ -981,22 +1238,24 @@ class _ProviderInboxScreenState extends State<ProviderInboxScreen>
         ),
       );
     } else if (items.isEmpty) {
-      final filtered = _searchQuery.isNotEmpty ||
+      final filtered =
+          _searchQuery.isNotEmpty ||
           _filter.statusFilter != null ||
           _filter.propertyFilter != null;
       state = EmptyState(
         icon: tab == _InboxTab.newRequests
             ? Icons.inbox
             : tab == _InboxTab.completed
-                ? Icons.task_alt
-                : Icons.work_outline,
-        title:
-            _partial || filtered ? 'No matching loaded jobs' : _emptyTitle(tab),
+            ? Icons.task_alt
+            : Icons.work_outline,
+        title: _partial || filtered
+            ? 'No matching loaded jobs'
+            : _emptyTitle(tab),
         subtitle: _partial
             ? 'Load more jobs to check for other matches.'
             : filtered
-                ? 'Try a different search or filter.'
-                : _emptySubtitle(tab),
+            ? 'Try a different search or filter.'
+            : _emptySubtitle(tab),
       );
     }
     final list = ListView.separated(
@@ -1011,10 +1270,11 @@ class _ProviderInboxScreenState extends State<ProviderInboxScreen>
         if (state != null) return state;
         final b = items[i];
         return _ProviderJobCard(
-          key: tab == _InboxTab.newRequests && i == 0 ? _guideRequest : null,
+          key: tab == _InboxTab.newRequests && b.id == _guideBooking?.id
+              ? _guideRequest
+              : null,
           booking: b,
-          responseDeadline:
-              b.scheduledStart.subtract(const Duration(hours: 8)),
+          responseDeadline: b.scheduledStart.subtract(const Duration(hours: 8)),
           onTap: () => _openDetail(b),
         );
       },
@@ -1030,8 +1290,8 @@ class _ProviderInboxScreenState extends State<ProviderInboxScreen>
         icon: tab == _InboxTab.newRequests
             ? Icons.inbox
             : tab == _InboxTab.completed
-                ? Icons.task_alt
-                : Icons.work_outline,
+            ? Icons.task_alt
+            : Icons.work_outline,
         title: _emptyTitle(tab),
         subtitle: _emptySubtitle(tab),
       );
@@ -1043,7 +1303,9 @@ class _ProviderInboxScreenState extends State<ProviderInboxScreen>
       itemBuilder: (ctx, i) {
         final b = items[i];
         return _ProviderJobCard(
-          key: tab == _InboxTab.newRequests && i == 0 ? _guideRequest : null,
+          key: tab == _InboxTab.newRequests && b.id == _guideBooking?.id
+              ? _guideRequest
+              : null,
           booking: b,
           onTap: () => _openDetail(b),
           onAccept: () => _accept(b, store),
@@ -1092,11 +1354,13 @@ class _NotificationDot extends StatelessWidget {
   const _NotificationDot();
   @override
   Widget build(BuildContext context) => Container(
-        width: 8,
-        height: 8,
-        decoration:
-            const BoxDecoration(color: AppColors.error, shape: BoxShape.circle),
-      );
+    width: 8,
+    height: 8,
+    decoration: const BoxDecoration(
+      color: AppColors.error,
+      shape: BoxShape.circle,
+    ),
+  );
 }
 
 // Light overview cards use the same surfaces and typography as Owner home.
@@ -1145,10 +1409,7 @@ class _EarningsStat extends StatelessWidget {
           ),
           Text(
             sub,
-            style: TextStyle(
-              fontSize: 10,
-              color: sem.textSecondary,
-            ),
+            style: TextStyle(fontSize: 10, color: sem.textSecondary),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
@@ -1177,7 +1438,8 @@ class _ProviderJobCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final sem = SemanticColors.of(context);
-    final timePassed = booking.status == BookingStatus.pending &&
+    final timePassed =
+        booking.status == BookingStatus.pending &&
         !(responseDeadline ?? booking.scheduledStart).isAfter(DateTime.now());
     final canRespond = booking.status == BookingStatus.pending && !timePassed;
     final scheme = Theme.of(context).colorScheme;
@@ -1188,7 +1450,8 @@ class _ProviderJobCard extends StatelessWidget {
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
         side: BorderSide(
-            color: timePassed ? scheme.error.withOpacity(0.55) : sem.border),
+          color: timePassed ? scheme.error.withOpacity(0.55) : sem.border,
+        ),
       ),
       child: InkWell(
         onTap: onTap,
@@ -1235,17 +1498,24 @@ class _ProviderJobCard extends StatelessWidget {
                   if (timePassed)
                     Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 5),
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
                       decoration: BoxDecoration(
-                          color: scheme.errorContainer,
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(
-                              color: scheme.error.withOpacity(0.4))),
-                      child: Text('Expired',
-                          style: TextStyle(
-                              color: scheme.onErrorContainer,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700)),
+                        color: scheme.errorContainer,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: scheme.error.withOpacity(0.4),
+                        ),
+                      ),
+                      child: Text(
+                        'Expired',
+                        style: TextStyle(
+                          color: scheme.onErrorContainer,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                     )
                   else
                     StatusChip(status: booking.status),
@@ -1273,8 +1543,9 @@ class _ProviderJobCard extends StatelessWidget {
                   const SizedBox(width: 7),
                   Expanded(
                     child: Text(
-                      DateFormat('d MMM yyyy · h:mm a')
-                          .format(booking.scheduledStart),
+                      DateFormat(
+                        'd MMM yyyy · h:mm a',
+                      ).format(booking.scheduledStart),
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
@@ -1283,17 +1554,23 @@ class _ProviderJobCard extends StatelessWidget {
                     ),
                   ),
                   if (booking.status != BookingStatus.pending)
-                    Icon(Icons.chevron_right,
-                        size: 18, color: sem.textTertiary),
+                    Icon(
+                      Icons.chevron_right,
+                      size: 18,
+                      color: sem.textTertiary,
+                    ),
                 ],
               ),
               if (timePassed) ...[
                 const SizedBox(height: 8),
-                Text('Response time passed',
-                    style: TextStyle(
-                        color: scheme.error,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600)),
+                Text(
+                  'Response time passed',
+                  style: TextStyle(
+                    color: scheme.error,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
               ],
               if (booking.specialInstructions != null) ...[
                 const SizedBox(height: 12),

@@ -24,7 +24,8 @@ abstract final class AppTheme {
       useMaterial3: true,
       colorScheme: colorScheme.copyWith(primary: AppColors.primary),
       scaffoldBackgroundColor: AppColors.background,
-      fontFamily: 'Roboto',
+      // Same bundled Inter font as the Owner/Provider workspaces (see pubspec.yaml).
+      fontFamily: 'Inter',
       textTheme: const TextTheme(
         headlineSmall: TextStyle(
           color: AppColors.heading,

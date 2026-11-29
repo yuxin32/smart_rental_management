@@ -150,9 +150,7 @@ void main() {
         tower: 'Building',
         address: 'Address',
         bedrooms: 42,
-        sizeSqft: 980,
-        cleaningWindowStart: const TimeOfDay(hour: 8, minute: 0),
-        cleaningWindowEnd: const TimeOfDay(hour: 18, minute: 0));
+        sizeSqft: 980);
     await tester.pumpWidget(app(ConnectedPropertyFormScreen(
         initial: p, onSave: (v) async => saved = v)));
     final other = find.byKey(const Key('property-bedrooms-other'));

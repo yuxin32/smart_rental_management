@@ -90,9 +90,7 @@ void main() {
         address:
             '[UAT] Fictional rental address, Kuala Lumpur. No real resident or access code.',
         bedrooms: 2,
-        sizeSqft: 800,
-        cleaningWindowStart: TimeOfDay(hour: 8, minute: 0),
-        cleaningWindowEnd: TimeOfDay(hour: 18, minute: 0));
+        sizeSqft: 800);
     await tester.pumpWidget(MaterialApp(
         home: ConnectedPropertyFormScreen(
             initial: initial, onSave: (value) async => saved = value)));
@@ -135,7 +133,6 @@ void main() {
     final size = find.widgetWithText(TextFormField, 'Size (sqft)');
     await tester.ensureVisible(size);
     await tester.enterText(size, '800');
-    await selectPropertyWindow(tester);
     await tester.tap(find.text('Add property'));
     await tester.pumpAndSettle();
     expect(saved!.unitName, 'A-202');

@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'auth_recovery_redirect.dart';
+import 'email_confirmation_controller.dart';
 
 enum AppEnvironment { local, staging, production }
 
@@ -13,19 +14,24 @@ class BackendConfig {
     this.projectRef = '',
     this.allowProduction = false,
     this.recoveryRedirectUrl = '',
+    this.emailConfirmationRedirectUrl = '',
   });
 
   const BackendConfig.fromEnvironment()
-      : url = const String.fromEnvironment('SUPABASE_URL'),
-        publishableKey =
-            const String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY'),
-        environmentName =
-            const String.fromEnvironment('APP_ENV', defaultValue: 'local'),
-        projectRef = const String.fromEnvironment('SUPABASE_PROJECT_REF'),
-        recoveryRedirectUrl =
-            const String.fromEnvironment('AUTH_RECOVERY_REDIRECT_URL'),
-        allowProduction =
-            const bool.fromEnvironment('ALLOW_PRODUCTION_BACKEND');
+    : url = const String.fromEnvironment('SUPABASE_URL'),
+      publishableKey = const String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY'),
+      environmentName = const String.fromEnvironment(
+        'APP_ENV',
+        defaultValue: 'local',
+      ),
+      projectRef = const String.fromEnvironment('SUPABASE_PROJECT_REF'),
+      recoveryRedirectUrl = const String.fromEnvironment(
+        'AUTH_RECOVERY_REDIRECT_URL',
+      ),
+      emailConfirmationRedirectUrl = const String.fromEnvironment(
+        'AUTH_EMAIL_CONFIRMATION_REDIRECT_URL',
+      ),
+      allowProduction = const bool.fromEnvironment('ALLOW_PRODUCTION_BACKEND');
 
   final String url;
   final String publishableKey;
@@ -33,20 +39,28 @@ class BackendConfig {
   final String projectRef;
   final bool allowProduction;
   final String recoveryRedirectUrl;
+  final String emailConfirmationRedirectUrl;
+
+  Uri? get confirmationRedirect => emailConfirmationRedirect(
+    emailConfirmationRedirectUrl,
+    allowDevelopment: environment == AppEnvironment.staging,
+  );
 
   AuthRecoveryRedirect? get recoveryRedirect => recoveryRedirectUrl.isEmpty
       ? null
-      : AuthRecoveryRedirect(recoveryRedirectUrl,
-          allowDevelopment: environment == AppEnvironment.staging,);
+      : AuthRecoveryRedirect(
+          recoveryRedirectUrl,
+          allowDevelopment: environment == AppEnvironment.staging,
+        );
 
   AppEnvironment get environment => switch (environmentName) {
-        'local' => AppEnvironment.local,
-        'staging' => AppEnvironment.staging,
-        'production' => AppEnvironment.production,
-        _ => throw const FormatException(
-            'APP_ENV must be local, staging or production.',
-          ),
-      };
+    'local' => AppEnvironment.local,
+    'staging' => AppEnvironment.staging,
+    'production' => AppEnvironment.production,
+    _ => throw const FormatException(
+      'APP_ENV must be local, staging or production.',
+    ),
+  };
 
   bool get isConfigured => url.isNotEmpty && publishableKey.isNotEmpty;
 
@@ -57,6 +71,7 @@ class BackendConfig {
           publishableKey.isNotEmpty ||
           projectRef.isNotEmpty ||
           recoveryRedirectUrl.isNotEmpty ||
+          emailConfirmationRedirectUrl.isNotEmpty ||
           allowProduction) {
         throw const FormatException(
           'Local preview cannot contain backend settings. Select staging or production explicitly.',
@@ -66,6 +81,7 @@ class BackendConfig {
     }
     final uri = Uri.tryParse(url);
     recoveryRedirect; // Validate before creating a client.
+    confirmationRedirect;
     if (!isConfigured ||
         uri == null ||
         uri.scheme != 'https' ||
@@ -100,11 +116,10 @@ class BackendConfig {
     if (segments.length == 3) {
       try {
         final payload = jsonDecode(
-          utf8.decode(
-            base64Url.decode(base64Url.normalize(segments[1])),
-          ),
+          utf8.decode(base64Url.decode(base64Url.normalize(segments[1]))),
         );
-        isLegacyServiceRoleKey = payload is Map<String, dynamic> &&
+        isLegacyServiceRoleKey =
+            payload is Map<String, dynamic> &&
             payload['role'] == 'service_role';
       } on FormatException {
         // An opaque publishable key does not have to be a JWT.
@@ -124,6 +139,10 @@ class BackendConfig {
       // Production and release-staging recovery require a verified HTTPS
       // destination; development-only custom schemes are not a release option.
       AuthRecoveryRedirect(recoveryRedirectUrl);
+      emailConfirmationRedirect(
+        emailConfirmationRedirectUrl,
+        allowDevelopment: false,
+      );
     }
     if (isRelease && environment == AppEnvironment.local) {
       throw const FormatException(

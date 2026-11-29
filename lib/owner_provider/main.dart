@@ -105,9 +105,19 @@ Future<void> main() async {
 }
 
 class RentalAppDemo extends StatefulWidget {
-  const RentalAppDemo({super.key, this.backend, this.localPreviewRole});
+  const RentalAppDemo({
+    super.key,
+    this.backend,
+    this.localPreviewRole,
+    this.entryRole,
+    this.onBackToRoleSelection,
+  });
 
   final SupabaseBackendProvider? backend;
+
+  /// Selects the signed-out form only; access still requires a verified role.
+  final UserRole? entryRole;
+  final VoidCallback? onBackToRoleSelection;
 
   /// Debug-only sample-data preview. Never bypasses a connected backend.
   final UserRole? localPreviewRole;
@@ -301,7 +311,8 @@ class _RentalAppDemoState extends State<RentalAppDemo>
     _userSession.removeListener(_syncPrototypeSession);
     _prototypeSupport.dispose();
     widget.backend?.recovery?.removeListener(_onRecoveryChanged);
-    unawaited(widget.backend?.recoveryLinks?.dispose() ?? Future<void>.value());
+    // OS Auth links belong to the shared backend, which outlives this workspace.
+    // Keep listening when the integrated auth gate returns to role selection.
     WidgetsBinding.instance.removeObserver(this);
     widget.backend?.cache.clear();
     widget.backend?.snapshots.clear();
@@ -417,7 +428,11 @@ class _RentalAppDemoState extends State<RentalAppDemo>
                     ? const Scaffold(
                         body: Center(child: CircularProgressIndicator()),
                       )
-                    : _RootRouter(backend: widget.backend),
+                    : _RootRouter(
+                        backend: widget.backend,
+                        entryRole: widget.entryRole,
+                        onBackToRoleSelection: widget.onBackToRoleSelection,
+                      ),
           ),
         ),
       ),
@@ -426,9 +441,11 @@ class _RentalAppDemoState extends State<RentalAppDemo>
 }
 
 class _RootRouter extends StatefulWidget {
-  const _RootRouter({this.backend});
+  const _RootRouter({this.backend, this.entryRole, this.onBackToRoleSelection});
 
   final SupabaseBackendProvider? backend;
+  final UserRole? entryRole;
+  final VoidCallback? onBackToRoleSelection;
 
   @override
   State<_RootRouter> createState() => _RootRouterState();
@@ -442,7 +459,11 @@ class _RootRouterState extends State<_RootRouter> {
       animation: session,
       builder: (ctx, _) {
         if (!session.isLoggedIn) {
-          return WorkspaceEntryScreen(backend: widget.backend);
+          return WorkspaceEntryScreen(
+            backend: widget.backend,
+            entryRole: widget.entryRole,
+            onBackToRoleSelection: widget.onBackToRoleSelection,
+          );
         }
         if (widget.backend != null) {
           return WorkspaceHome(

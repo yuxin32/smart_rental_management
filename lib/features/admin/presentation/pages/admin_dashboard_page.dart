@@ -4,6 +4,7 @@ import '../../../../core/auth/app_logout_button.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../data/admin_preview_data.dart';
 import '../widgets/admin_ui.dart';
+import 'admin_provider_applications_page.dart';
 
 class AdminDashboardPage extends StatelessWidget {
   const AdminDashboardPage({this.onNavigateToTab, super.key});
@@ -94,6 +95,8 @@ class AdminDashboardPage extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 8),
+                const ProviderApplicationsShortcut(),
+                const SizedBox(height: 12),
                 AdminCard(
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,

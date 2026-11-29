@@ -9,9 +9,9 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../widgets/unsaved_changes_guard.dart';
 import '../widgets/bedroom_count_field.dart';
 import '../widgets/building_name_field.dart';
-import '../widgets/time_slot_picker.dart';
 import '../widgets/service_location_fields.dart';
 import '../services/backend/service_location.dart';
+import '../content/malaysia_building_catalog.dart';
 
 /// Values collected for a real Owner property. Saving is delegated to the
 /// connected workspace so this form never writes local preview data.
@@ -22,8 +22,6 @@ class ConnectedPropertyInput {
     required this.address,
     required this.bedrooms,
     required this.sizeSqft,
-    required this.cleaningWindowStart,
-    required this.cleaningWindowEnd,
     this.areaId,
     this.pinLink = '',
   });
@@ -33,8 +31,6 @@ class ConnectedPropertyInput {
   final String address;
   final int bedrooms;
   final int sizeSqft;
-  final String cleaningWindowStart;
-  final String cleaningWindowEnd;
   final String? areaId;
   final String pinLink;
 }
@@ -70,8 +66,6 @@ class _ConnectedPropertyFormScreenState
   final _size = TextEditingController();
   final _pin = TextEditingController();
   Set<String> _areas = {};
-  TimeOfDay? _start;
-  TimeOfDay? _end;
   bool _saving = false;
   bool _needsVerification = false;
   String? _error;
@@ -115,8 +109,6 @@ class _ConnectedPropertyFormScreenState
     _pin.text = value.locationPinLink;
     _bedrooms.text = '${value.bedrooms}';
     _size.text = '${value.sizeSqft}';
-    _start = value.cleaningWindowStart;
-    _end = value.cleaningWindowEnd;
   }
 
   @override
@@ -130,34 +122,6 @@ class _ConnectedPropertyFormScreenState
     super.dispose();
   }
 
-  Future<TimeOfDay?> _pickTime({required bool start}) async {
-    final selected = await showTimeSlotPicker(
-      context: context,
-      initialTime:
-          (start ? _start : _end) ?? TimeOfDay(hour: start ? 8 : 18, minute: 0),
-      title: start ? 'Cleaning window starts' : 'Cleaning window ends',
-      description: 'Choose the permitted cleaning window. Malaysia time (MYT).',
-      firstMinute: !start && _start != null ? _minutes(_start!) + 1 : 0,
-      lastMinute: start ? 1438 : 1439,
-    );
-    if (!mounted || selected == null) return null;
-    setState(() {
-      if (start) {
-        _start = selected;
-        if (_end != null && _minutes(_end!) <= _minutes(selected)) _end = null;
-      } else {
-        _end = selected;
-      }
-      _error = null;
-    });
-    return selected;
-  }
-
-  int _minutes(TimeOfDay value) => value.hour * 60 + value.minute;
-
-  String _databaseTime(TimeOfDay value) =>
-      '${value.hour.toString().padLeft(2, '0')}:${value.minute.toString().padLeft(2, '0')}';
-
   Future<void> _save() async {
     if (widget.canSave?.call() == false) {
       setState(
@@ -170,11 +134,6 @@ class _ConnectedPropertyFormScreenState
       return;
     if (widget.loadServiceAreas != null && _areas.isEmpty) {
       setState(() => _error = 'Choose a rental service area.');
-      return;
-    }
-    if (_start == null || _end == null) return;
-    if (_minutes(_end!) <= _minutes(_start!)) {
-      setState(() => _error = 'The end time must be after the start time.');
       return;
     }
     setState(() {
@@ -206,8 +165,6 @@ class _ConnectedPropertyFormScreenState
           address: _originalOrEdited(_address.text, widget.initial?.address),
           bedrooms: int.parse(_bedrooms.text),
           sizeSqft: int.parse(_size.text),
-          cleaningWindowStart: _databaseTime(_start!),
-          cleaningWindowEnd: _databaseTime(_end!),
         ),
       );
       if (mounted) {
@@ -237,7 +194,7 @@ class _ConnectedPropertyFormScreenState
               : error is PostgrestException && error.code == '40001'
               ? 'This property was changed elsewhere. Close this form and reload before editing.'
               : rejected
-              ? 'Could not save. Check the details, duplicate unit name and cleaning window. Confirmed bookings must remain within the window.'
+              ? 'Could not save. Check the details and duplicate unit name.'
               : ConnectedFailureMessage.isConnectionFailure(error)
               ? 'Connection lost while saving. Your entries are kept. Check My properties before adding this unit again.'
               : 'We could not confirm whether this unit was saved. Your entries are kept. Check My properties before adding it again.';
@@ -289,45 +246,6 @@ class _ConnectedPropertyFormScreenState
     );
   }
 
-  Widget _timeField(bool start) => FormField<TimeOfDay>(
-    autovalidateMode: AutovalidateMode.onUserInteraction,
-    key: ValueKey(start ? 'window-start' : 'window-end'),
-    initialValue: start ? _start : _end,
-    validator: (_) {
-      final value = start ? _start : _end;
-      if (value == null)
-        return start ? 'Select a start time' : 'Select an end time';
-      if (!start && _start != null && _minutes(value) <= _minutes(_start!))
-        return 'End must be after start';
-      return null;
-    },
-    builder: (field) {
-      final value = start ? _start : _end;
-      return Semantics(
-        button: true,
-        child: InkWell(
-          onTap: _saving
-              ? null
-              : () async {
-                  final selected = await _pickTime(start: start);
-                  if (selected != null && mounted) field.didChange(selected);
-                },
-          child: InputDecorator(
-            decoration: InputDecoration(
-              labelText: start
-                  ? 'Cleaning window starts *'
-                  : 'Cleaning window ends *',
-              errorText: field.errorText,
-              suffixIcon: const Icon(Icons.schedule),
-              enabled: !_saving,
-            ),
-            child: Text(value == null ? 'Select time' : _databaseTime(value)),
-          ),
-        ),
-      );
-    },
-  );
-
   @override
   Widget build(BuildContext context) {
     return UnsavedChangesGuard(
@@ -340,9 +258,7 @@ class _ConnectedPropertyFormScreenState
           _bedrooms.text !=
               (widget.initial == null ? '' : '${widget.initial!.bedrooms}') ||
           _size.text !=
-              (widget.initial == null ? '' : '${widget.initial!.sizeSqft}') ||
-          _start != widget.initial?.cleaningWindowStart ||
-          _end != widget.initial?.cleaningWindowEnd,
+              (widget.initial == null ? '' : '${widget.initial!.sizeSqft}'),
       busy: () => _saving,
       child: Scaffold(
         appBar: AppBar(
@@ -374,6 +290,20 @@ class _ConnectedPropertyFormScreenState
                   controller: _building,
                   address: _address,
                   enabled: !_saving,
+                  catalogOptions: malaysiaBuildingCatalog
+                      .map((building) => building.suggestion).toList(),
+                  onSelected: (row) {
+                    if (widget.loadServiceAreas == null) return;
+                    final area = row['area_id'] as String? ??
+                        (row['location'] as Map?)?['area_id'] as String?;
+                    if (area == null) return;
+                    setState(() {
+                      if (_areas.length != 1 || !_areas.contains(area)) {
+                        _pin.clear();
+                      }
+                      _areas = {area};
+                    });
+                  },
                   loadOptions: widget.loadBuildingOptions == null
                       ? null
                       : _loadBuildingOptions,
@@ -404,22 +334,6 @@ class _ConnectedPropertyFormScreenState
                   hint: 'e.g. 980',
                   helper: 'Floor area in square feet (sqft).',
                 ),
-                const SizedBox(height: 8),
-                const Text(
-                  'Permissible cleaning window',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 6),
-                const Text(
-                  'Cleaning bookings must fit within this time range.',
-                ),
-                const Text(
-                  'Both times are required · 24-hour format (HH:mm) · Malaysia time',
-                ),
-                const SizedBox(height: 12),
-                _timeField(true),
-                const SizedBox(height: 16),
-                _timeField(false),
                 if (_error != null) ...[
                   const SizedBox(height: 14),
                   Container(

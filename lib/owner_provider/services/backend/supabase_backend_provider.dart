@@ -16,6 +16,8 @@ import 'password_recovery_controller.dart';
 import 'recovery_link_listener.dart';
 import 'session_snapshot_cache.dart';
 import 'cleaning_package_repository.dart';
+import 'cleaning_payment_repository.dart';
+import 'email_confirmation_controller.dart';
 
 /// Connected repositories share one authenticated client. This is separate
 /// from the in-memory preview stores until the shared schema is deployed.
@@ -26,30 +28,43 @@ class SupabaseBackendProvider {
     this.authStorage,
     this.recovery,
   }) {
+    emailConfirmation = EmailConfirmationController(
+      redirect: config?.confirmationRedirect,
+      canHandle: () =>
+          client.auth.currentSession == null &&
+          recovery?.blocksWorkspace != true,
+    );
     cache = AuthenticatedMemoryCache(
       currentUserId: () => client.auth.currentUser?.id,
     );
-    snapshots =
-        SessionSnapshotCache(currentUserId: () => client.auth.currentUser?.id);
+    snapshots = SessionSnapshotCache(
+      currentUserId: () => client.auth.currentUser?.id,
+    );
     auth = SupabaseAuthRepository(
       client,
       persistence: authStorage,
       recovery: recovery,
+      emailConfirmationRedirect: config?.confirmationRedirect,
     );
     owner = SupabaseOwnerRepository(client, cache: cache, snapshots: snapshots);
     bookings = SupabaseBookingRepository(client, snapshots: snapshots);
-    provider =
-        SupabaseProviderRepository(client, cache: cache, snapshots: snapshots);
+    provider = SupabaseProviderRepository(
+      client,
+      cache: cache,
+      snapshots: snapshots,
+    );
     evidence = SupabaseEvidenceRepository(client, cache: cache);
     messages = SupabaseMessageRepository(client);
     reviews = SupabaseReviewRepository(client, snapshots: snapshots);
     cleaningPackages = CleaningPackageRepository(client, snapshots: snapshots);
+    cleaningPayments = CleaningPaymentRepository(client);
   }
 
   final SupabaseClient client;
   final BackendConfig? config;
   final AuthSessionStorage? authStorage;
   final PasswordRecoveryController? recovery;
+  late final EmailConfirmationController emailConfirmation;
   RecoveryLinkListener? recoveryLinks;
   late final AuthenticatedMemoryCache cache;
   late final SessionSnapshotCache snapshots;
@@ -61,6 +76,7 @@ class SupabaseBackendProvider {
   late final SupabaseMessageRepository messages;
   late final SupabaseReviewRepository reviews;
   late final CleaningPackageRepository cleaningPackages;
+  late final CleaningPaymentRepository cleaningPayments;
 
   static Future<SupabaseBackendProvider?> initialize(
     BackendConfig config, {
@@ -84,9 +100,9 @@ class SupabaseBackendProvider {
       authOptions: const AuthClientOptions(autoRefreshToken: false),
     );
     try {
-      final marker = await probe.rpc('get_app_environment').timeout(
-            const Duration(seconds: 15),
-          );
+      final marker = await probe
+          .rpc('get_app_environment')
+          .timeout(const Duration(seconds: 15));
       config.verifyServerEnvironment(marker);
     } finally {
       await probe.dispose();
@@ -120,7 +136,9 @@ class SupabaseBackendProvider {
       // partial initialization so Retry cannot reuse its old storage/listeners.
       try {
         await Supabase.instance.dispose();
-      } catch (_) {/* No session opened. */}
+      } catch (_) {
+        /* No session opened. */
+      }
       rethrow;
     }
     final recovery = PasswordRecoveryController(
@@ -135,7 +153,10 @@ class SupabaseBackendProvider {
       authStorage: authStorage,
       recovery: recovery,
     );
-    backend.recoveryLinks = RecoveryLinkListener(recovery);
+    backend.recoveryLinks = RecoveryLinkListener(
+      recovery,
+      emailConfirmation: backend.emailConfirmation,
+    );
     await backend.recoveryLinks!.start(webCallback: webRecoveryCallback);
     return backend;
   }

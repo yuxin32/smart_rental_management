@@ -32,12 +32,12 @@ class AboutScreen extends StatelessWidget {
         (
           title: 'How are providers selected for a booking?',
           answer:
-              'Booking search checks approval, cleaning service, the complete requested time interval, the property cleaning window and conflicting confirmed jobs. A Pending request does not reserve a slot. Availability and the saved quote are checked again by the server when a request is submitted or accepted.'
+              'Booking search checks approval, cleaning service, the complete requested time interval against the Provider’s working hours and days off, and conflicting confirmed jobs. A Pending request does not reserve a slot. Availability and the saved quote are checked again by the server when a request is submitted or accepted.'
         ),
         (
           title: 'Can I change the requested time?',
           answer:
-              'The Owner can revise a Pending request within the supported same-duration rules. The server rechecks the property window and conflicts. A different duration needs a new priced request. Accepted bookings cannot use the Pending revision action.'
+              'The Owner can revise a Pending request within the supported same-duration rules. The server rechecks Provider working hours, days off and conflicts. A different duration needs a new priced request. Accepted bookings cannot use the Pending revision action.'
         ),
         (
           title: 'Can I cancel a booking after accepting?',
@@ -65,7 +65,7 @@ class AboutScreen extends StatelessWidget {
         (
           title: 'What do the Earnings amounts mean?',
           answer:
-              'Completed job value uses the quote saved with each completed booking and its completion date in Malaysia time (MYT). Last 30 days is a rolling range, This month starts on the first day of the current month, and All time includes all dated completions. Platform fees, payments and payouts are not connected; these figures do not confirm money received.'
+              'Completed job value uses the quote saved with each completed booking and its completion date in Malaysia time (MYT). Last 30 days is a rolling range, This month starts on the first day of the current month, and All time includes all dated completions. Demo payment results are saved separately. No real payment, platform fee or payout is processed; these figures do not confirm money received.'
         ),
       ],
     ),
@@ -146,7 +146,7 @@ class AboutScreen extends StatelessWidget {
                     icon: Icons.article_outlined,
                     title: 'Terms of service',
                     subtitle: _draftsAvailable
-                        ? 'Draft · Review pending'
+                        ? 'Service use, bookings and cancellations'
                         : 'Not published yet',
                     onTap: () => _legal(context, LegalDraftKind.terms),
                   ),

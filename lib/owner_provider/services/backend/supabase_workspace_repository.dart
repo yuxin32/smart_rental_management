@@ -1,5 +1,4 @@
 import '../../presentation/workspace_text.dart';
-import 'package:flutter/material.dart';
 import 'supabase_backend_provider.dart';
 import 'cursor_feed.dart';
 import '../../models/demo_data.dart';
@@ -108,15 +107,6 @@ class SupabaseWorkspaceRepository {
       });
   static DemoProperty propertyPresentation(Map<String, dynamic> row,
       {bool displayLabels = true}) {
-    TimeOfDay time(String key) {
-      final value = row[key] as String;
-      if (!RegExp(r'^([01]\d|2[0-3]):[0-5]\d(:00)?$').hasMatch(value))
-        throw const FormatException('Invalid property window');
-      return TimeOfDay(
-          hour: int.parse(value.substring(0, 2)),
-          minute: int.parse(value.substring(3, 5)));
-    }
-
     if (row['property_revision'] is! int ||
         (row['property_revision'] as int) < 1 ||
         row['bedrooms'] is! int ||
@@ -137,8 +127,6 @@ class SupabaseWorkspaceRepository {
         locationPinLink:
             (row['location'] as Map?)?['pin_link'] as String? ?? '',
         bedrooms: row['bedrooms'] as int,
-        sizeSqft: row['size_sqft'] as int,
-        cleaningWindowStart: time('cleaning_window_start'),
-        cleaningWindowEnd: time('cleaning_window_end'));
+        sizeSqft: row['size_sqft'] as int);
   }
 }

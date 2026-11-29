@@ -55,7 +55,7 @@ class PrototypeLegalDraft {
       LegalDraftSection('4. Included work and extra tasks',
           'Read the selected service description and confirm any unclear tasks with the Provider. Additional tasks to discuss are requests, not work automatically included in the quote. Both participants should agree on any changes before work starts. A new quote may be needed; adding a note does not change the saved price.'),
       LegalDraftSection('5. Changes and cancellations',
-          'An Owner can change a Pending request while keeping the same duration, subject to availability and the rental unit cleaning window. Owners can cancel Pending requests. Either participant can cancel an Accepted booking before work starts and must give a reason. Cancellation is not available once the booking is In Progress. This version does not calculate cancellation fees or refunds.'),
+          'An Owner can change a Pending request while keeping the same duration, subject to the Provider’s availability. Owners can cancel Pending requests. Either participant can cancel an Accepted booking before work starts and must give a reason. Cancellation is not available once the booking is In Progress. This version does not calculate cancellation fees or refunds.'),
       LegalDraftSection('6. Work and photos',
           'The assigned Provider updates the booking as work starts and finishes. Before and after photos are required to complete a job. Photos and a Completed status are records of the booking, not a guarantee of cleaning quality. Arrival guarantees and a policy for starting early or late have not been established. A status record alone is not proof of the quality or timing of a service.'),
       LegalDraftSection('7. Messages and reviews',

@@ -40,10 +40,36 @@ class ProviderRegistrationDetails {
 
 /// Auth is authoritative: the selected UI role never overrides user_account.
 class SupabaseAuthRepository {
-  const SupabaseAuthRepository(this.client, {this.persistence, this.recovery});
+  const SupabaseAuthRepository(
+    this.client, {
+    this.persistence,
+    this.recovery,
+    this.emailConfirmationRedirect,
+  });
   final SupabaseClient client;
   final AuthSessionStorage? persistence;
   final PasswordRecoveryController? recovery;
+  final Uri? emailConfirmationRedirect;
+
+  Future<void> resendConfirmationEmail(String email) {
+    Future<void> action() async {
+      _checkRecoveryGate();
+      if (client.auth.currentSession != null ||
+          emailConfirmationRedirect == null) {
+        throw const AuthException('Email confirmation is unavailable.');
+      }
+      await persistence?.prepareForAuthentication();
+      await client.auth.resend(
+        type: OtpType.signup,
+        email: email.trim(),
+        emailRedirectTo: emailConfirmationRedirect.toString(),
+      );
+    }
+
+    return recovery == null
+        ? action()
+        : recovery!.regularAuthentication(action);
+  }
 
   Future<AuthIdentity> signIn(String email, String password) => recovery == null
       ? _signIn(email, password)
@@ -89,13 +115,13 @@ class SupabaseAuthRepository {
     ProviderRegistrationDetails? providerDetails,
   }) {
     Future<RegistrationOutcome> action() => _register(
-          email: email,
-          password: password,
-          role: role,
-          contactNumber: contactNumber,
-          displayName: displayName,
-          providerDetails: providerDetails,
-        );
+      email: email,
+      password: password,
+      role: role,
+      contactNumber: contactNumber,
+      displayName: displayName,
+      providerDetails: providerDetails,
+    );
     return recovery == null
         ? action()
         : recovery!.regularAuthentication(action);
@@ -138,14 +164,15 @@ class SupabaseAuthRepository {
     final result = await client.auth.signUp(
       email: email.trim(),
       password: password,
+      emailRedirectTo: emailConfirmationRedirect?.toString(),
       data: {
         'requested_role': role.name,
         'requested_contact_number': contactNumber.trim(),
         'requested_full_name': displayName.trim(),
         if (providerDetails != null) ...{
           'requested_service_area': providerDetails.serviceArea.trim(),
-          'requested_service_origin':
-              providerDetails.serviceOriginAddress.trim(),
+          'requested_service_origin': providerDetails.serviceOriginAddress
+              .trim(),
           if (providerDetails.hourlyRate != null)
             'requested_hourly_rate': providerDetails.hourlyRate,
           if (providerDetails.dailyRate != null)
@@ -173,7 +200,8 @@ class SupabaseAuthRepository {
     if (user == null || client.auth.currentSession == null) return null;
     final identity = await _loadOrCreateAccount(user);
     if (client.auth.currentUser?.id != user.id ||
-        recovery?.blocksWorkspace == true) return null;
+        recovery?.blocksWorkspace == true)
+      return null;
     return identity;
   }
 
@@ -211,7 +239,9 @@ class SupabaseAuthRepository {
       if (client.auth.currentUser?.id == expected?.user.id) {
         try {
           await signOut();
-        } catch (_) {/* Sanitized error wins. */}
+        } catch (_) {
+          /* Sanitized error wins. */
+        }
       }
       rethrow;
     }

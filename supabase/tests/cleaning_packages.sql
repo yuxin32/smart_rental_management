@@ -240,7 +240,8 @@ select set_config('request.jwt.claim.sub','53000000-0000-4000-8000-000000000001'
 select pg_temp.assert_package_failure('provider_not_approved','53000000-0000-4000-8000-000000000004');
 select pg_temp.assert_package_failure('provider_area','53000000-0000-4000-8000-000000000005');
 select pg_temp.assert_package_failure('invalid_interval',p_start=>now()-interval '1 day');
-select pg_temp.assert_package_failure('rental_window',p_start=>current_setting('test.pkg.start')::timestamptz-interval '4 hours');
+-- 071: no rental-unit window; 06:00 is now rejected only because it is outside the Provider's 08:00-18:00 hours.
+select pg_temp.assert_package_failure('availability',p_start=>current_setting('test.pkg.start')::timestamptz-interval '4 hours');
 -- Same-price scope changes still require a fresh package revision.
 select set_config('request.jwt.claim.sub','53000000-0000-4000-8000-000000000002',true);
 select public.save_my_cleaning_package('53000000-0000-4000-8000-000000000010',120,1,123.45,'Changed scope same price',true,1,current_setting('test.pkg.guard')::uuid);

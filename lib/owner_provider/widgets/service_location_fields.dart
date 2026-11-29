@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import '../services/backend/service_location.dart';
+import '../services/device_location_service.dart';
+import 'current_location_dialog.dart';
 
 /// Single source for Owner area selection and Provider coverage selection.
 class ServiceLocationFields extends StatefulWidget {
@@ -9,6 +11,7 @@ class ServiceLocationFields extends StatefulWidget {
       required this.selected,
       required this.onChanged,
       required this.pinController,
+      this.readLocation,
       this.beforePin,
       this.compact = false,
       this.multiple = false,
@@ -17,6 +20,7 @@ class ServiceLocationFields extends StatefulWidget {
   final Set<String> selected;
   final ValueChanged<Set<String>> onChanged;
   final TextEditingController pinController;
+  final Future<DeviceLocation> Function()? readLocation;
   final bool multiple, enabled;
 
   /// An optional related field between coverage selection and the map pin.
@@ -28,6 +32,26 @@ class ServiceLocationFields extends StatefulWidget {
 
 class _ServiceLocationFieldsState extends State<ServiceLocationFields> {
   late Future<List<ServiceAreaOption>> _areas;
+  bool _locating = false;
+
+  Future<void> _useCurrentLocation() async {
+    if (_locating || !widget.enabled) return;
+    setState(() => _locating = true);
+    final location = await showDialog<DeviceLocation>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => CurrentLocationDialog(
+        provider: widget.multiple,
+        readLocation: widget.readLocation ?? const DeviceLocationService().read,
+      ),
+    );
+    if (!mounted) return;
+    setState(() => _locating = false);
+    if (location != null && widget.enabled) {
+      widget.pinController.text = location.pinLink;
+      FocusManager.instance.primaryFocus?.unfocus();
+    }
+  }
   @override
   void initState() {
     super.initState();
@@ -40,21 +64,24 @@ class _ServiceLocationFieldsState extends State<ServiceLocationFields> {
         FutureBuilder<List<ServiceAreaOption>>(
             future: _areas,
             builder: (context, snapshot) {
-              if (snapshot.hasError)
+              if (snapshot.hasError) {
                 return TextButton.icon(
                     onPressed: () =>
                         setState(() => _areas = widget.loadAreas()),
                     icon: const Icon(Icons.refresh),
                     label: const Text('Could not load service areas. Retry'));
-              if (!snapshot.hasData)
+              }
+              if (!snapshot.hasData) {
                 return const Padding(
                     padding: EdgeInsets.all(12),
                     child: Text('Loading service areas…'));
+              }
               final areas = snapshot.data!;
-              if (!widget.multiple)
+              if (!widget.multiple) {
                 return DropdownButtonFormField<String>(
+                    key: ValueKey(widget.selected.firstOrNull),
                     isExpanded: true,
-                    value: widget.selected.isNotEmpty &&
+                    initialValue: widget.selected.isNotEmpty &&
                             areas.any((a) => a.id == widget.selected.first)
                         ? widget.selected.first
                         : null,
@@ -76,6 +103,7 @@ class _ServiceLocationFieldsState extends State<ServiceLocationFields> {
                             if (v != null) widget.onChanged({v});
                           }
                         : null);
+              }
               return FormField<Set<String>>(
                   initialValue: widget.selected,
                   validator: (_) => widget.selected.isEmpty
@@ -141,6 +169,12 @@ class _ServiceLocationFieldsState extends State<ServiceLocationFields> {
           widget.beforePin!,
           const SizedBox(height: 16),
         ],
+        OutlinedButton.icon(
+          onPressed: widget.enabled && !_locating ? _useCurrentLocation : null,
+          icon: const Icon(Icons.my_location),
+          label: const Text('Use my current location'),
+        ),
+        const SizedBox(height: 8),
         TextFormField(
             controller: widget.pinController,
             enabled: widget.enabled,

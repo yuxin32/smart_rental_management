@@ -19,13 +19,59 @@ The code and local database verification do not prove that the hosted upgrade or
 two-device UAT has been completed. Apply the reviewed upgrade before trying new
 package bookings. Refresh / restart the running App after changing the source.
 
-No prices or packages are invented or seeded. Each Provider enables the cleaning
-service in **Services offered**, then creates real packages in **Packages**.
+### Hosted Integration status — 28 November 2026
+
+Migration 053 has now been applied to Integration Staging
+`myetpfavvwuevdcybdes`. Its history previously skipped 053 while already recording
+054–061. Before installation, all affected hosted function bodies were compared
+with the pre-053 source, a transactional rollback rehearsal passed, and the
+existing booking data, status history and affected function definitions were
+saved privately. Installation preserved all 38 original booking records, 96
+original status-history records, existing public function ACLs and 054–061
+migration entries. The latest migration remains 061; check the explicit 053
+entry and readiness flags rather than assuming `max(version)` proves coverage.
+
+The package table and Provider list, Owner matching and package-booking RPCs
+passed readiness checks. Using the existing test Owner and Provider accounts,
+authenticated hosted checks confirmed request creation, Provider inbox access,
+acceptance, matching quote snapshots, duplicate-request prevention, overlap
+rejection and role enforcement. Actual Realtime subscriptions received the
+Provider's Pending insertion and the Owner's Accepted update. This does not
+replace physical-phone acceptance testing.
+
+The unchanged Owner request form was also exercised in the browser against
+Staging through unit / service / time / Provider selection, review and a
+successful Pending submission. A separate live Flutter widget check used the
+actual repositories and the existing Provider booking-detail screen to press
+Accept request, then verified the reloaded Accepted detail and RM120 total for
+both roles. All 83 focused package, matching, booking-card and Inbox regression
+tests passed. Browser submission and the Provider widget check used separate
+verification bookings; the authenticated API check additionally traced one
+booking continuously from creation through acceptance with live Realtime events.
+
+The existing test Provider now covers Setapak and has Standard cleaning
+packages for one cleaner: 2 hours / RM80, 3 hours / RM120, and 4 hours / RM160.
+These sample totals follow that test account's pre-existing RM40 hourly rate;
+they are not business pricing recommendations. No other Provider catalogue was
+seeded. `A-101, Maple Residence` already has the corresponding Setapak location
+and an 08:00–18:00 cleaning window. A 29 November 2026, 09:00–12:00 MYT request
+was used for verification. Future availability must always be checked again.
+
+Verification appointments are cancelled through the normal booking operation
+after the checks to release their intervals; their audit history is retained.
+No existing business appointment is changed, and no APK is generated.
+
+The migration does not automatically seed prices or packages. Apart from the
+existing test account's sample packages described above, each Provider enables
+the cleaning service in **Services offered**, then creates packages in **Packages**.
 An empty package list produces no package matches; hourly rates do not silently
 become a package quote. Legacy clients and existing hourly/day bookings retain
 their previous server checks and prices.
 
 ## Rules
+
+For the verified matching formula, report wording, missing-value rules and
+calculation-check results, see [MCDA_REPORT_ALIGNMENT.md](MCDA_REPORT_ALIGNMENT.md).
 
 - Standard cleaning: 2, 3 or 4 hours. Deep cleaning: 4, 6 or 8 hours.
 - Each package specifies 1–4 cleaners, included tasks and a **total session price**.

@@ -1,26 +1,30 @@
 import '../presentation/workspace_text.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../widgets/provider_photo_avatar.dart';
 import '../services/backend/cursor_feed.dart';
 import '../services/backend/workspace_binding.dart';
 import '../theme/app_theme.dart';
 import '../widgets/booking_card.dart';
 import '../widgets/connected_route_lifecycle.dart';
 
-typedef OwnerRecordFeedFactory = CursorFeed<Map<String, dynamic>> Function(
-    {required bool providers,
-    required String query,
-    required String group,
-    required bool oldest});
+typedef OwnerRecordFeedFactory =
+    CursorFeed<Map<String, dynamic>> Function({
+      required bool providers,
+      required String query,
+      required String group,
+      required bool oldest,
+    });
 
 /// Distinct tab contents; the existing Owner shell owns AppBar and bottom menu.
 class OwnerRecordsView extends StatefulWidget {
-  const OwnerRecordsView(
-      {super.key,
-      required this.providers,
-      required this.openFeed,
-      this.onBooking,
-      this.onProvider});
+  const OwnerRecordsView({
+    super.key,
+    required this.providers,
+    required this.openFeed,
+    this.onBooking,
+    this.onProvider,
+  });
   final bool providers;
   final OwnerRecordFeedFactory openFeed;
   final ValueChanged<String>? onBooking;
@@ -48,8 +52,11 @@ class _OwnerRecordsViewState extends State<OwnerRecordsView>
 
   void _open() {
     feed = widget.openFeed(
-        providers: widget.providers, query: query, group: group, oldest: oldest)
-      ..addListener(_changed);
+      providers: widget.providers,
+      query: query,
+      group: group,
+      oldest: oldest,
+    )..addListener(_changed);
     feed.setActive(connectedRouteActive);
   }
 
@@ -96,17 +103,25 @@ class _OwnerRecordsViewState extends State<OwnerRecordsView>
       child: ListView(
         controller: scroll,
         key: ValueKey(
-            'owner-${widget.providers ? 'providers' : 'bookings'}-records'),
+          'owner-${widget.providers ? 'providers' : 'bookings'}-records',
+        ),
         physics: const AlwaysScrollableScrollPhysics(),
         padding: EdgeInsets.all(widget.providers ? 20 : 16),
         children: [
           if (widget.providers) ...[
-            Text('Browse cleaning providers',
-                style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800,
-                    color: colors.textPrimary)),
+            Text(
+              'Browse cleaning providers',
+              style: TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+                color: colors.textPrimary,
+              ),
+            ),
             const SizedBox(height: 6),
-            Text('Compare services, areas and rates. Availability is checked when you request cleaning from Home.',
-                style: TextStyle(color: colors.textSecondary, height: 1.5)),
+            Text(
+              'Compare services, areas and rates. Availability is checked when you request cleaning from Home.',
+              style: TextStyle(color: colors.textSecondary, height: 1.5),
+            ),
             const SizedBox(height: 18),
             _searchField(),
           ] else
@@ -116,64 +131,77 @@ class _OwnerRecordsViewState extends State<OwnerRecordsView>
             const LinearProgressIndicator(),
           if (feed.error != null || feed.refreshError != null)
             _retry(
-                'Could not ${rows.isEmpty ? 'load' : 'refresh'} $label. ${rows.isEmpty ? 'Check your connection and retry.' : 'Previously saved results are still shown.'}',
-                feed.refresh),
+              'Could not ${rows.isEmpty ? 'load' : 'refresh'} $label. ${rows.isEmpty ? 'Check your connection and retry.' : 'Previously saved results are still shown.'}',
+              feed.refresh,
+            ),
           if (feed.liveError != null)
             _retry('Live updates are interrupted.', feed.retryLive),
           if (!feed.loading && feed.error == null && rows.isEmpty)
             Padding(
-                padding: const EdgeInsets.symmetric(vertical: 32),
-                child: Column(children: [
+              padding: const EdgeInsets.symmetric(vertical: 32),
+              child: Column(
+                children: [
                   Icon(
-                      widget.providers
-                          ? Icons.person_search_outlined
-                          : Icons.event_note_outlined,
-                      size: 42,
-                      color: colors.textTertiary),
+                    widget.providers
+                        ? Icons.person_search_outlined
+                        : Icons.event_note_outlined,
+                    size: 42,
+                    color: colors.textTertiary,
+                  ),
                   const SizedBox(height: 12),
                   Text(
-                      query.isNotEmpty || group != 'all'
-                          ? 'No matching $label'
-                          : 'No $label yet',
-                      style: TextStyle(
-                          color: colors.textPrimary,
-                          fontWeight: FontWeight.w700)),
+                    query.isNotEmpty || group != 'all'
+                        ? 'No matching $label'
+                        : 'No $label yet',
+                    style: TextStyle(
+                      color: colors.textPrimary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                   const SizedBox(height: 8),
                   Text(
-                      query.isNotEmpty || group != 'all'
-                          ? 'Try another search or status.'
-                          : widget.providers
-                              ? 'Approved providers will appear here when available.'
-                              : 'Your requests and booking history will appear here.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: colors.textSecondary)),
-                ])),
+                    query.isNotEmpty || group != 'all'
+                        ? 'Try another search or status.'
+                        : widget.providers
+                        ? 'Approved providers will appear here when available.'
+                        : 'Your requests and booking history will appear here.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: colors.textSecondary),
+                  ),
+                ],
+              ),
+            ),
           for (final row in rows) ...[
             if (widget.providers)
               _provider(context, row)
             else
               BookingCard(
-                  booking: WorkspaceBinding.projectBooking(row),
-                  onTap: () =>
-                      widget.onBooking?.call(row['booking_id'] as String)),
+                booking: WorkspaceBinding.projectBooking(row),
+                onTap: () =>
+                    widget.onBooking?.call(row['booking_id'] as String),
+              ),
             const SizedBox(height: 12),
           ],
           if (widget.providers && rows.isNotEmpty)
             Text(
-                '${rows.length} ${rows.length == 1 ? (widget.providers ? 'provider' : 'booking') : label} shown',
-                style: TextStyle(color: colors.textSecondary)),
+              '${rows.length} ${rows.length == 1 ? (widget.providers ? 'provider' : 'booking') : label} shown',
+              style: TextStyle(color: colors.textSecondary),
+            ),
           if (feed.moreError != null)
             const Text('Could not load more. Your current results are kept.'),
           if (feed.hasMore || feed.loadingMore) ...[
             const SizedBox(height: 12),
             OutlinedButton.icon(
-                onPressed: feed.loadingMore ? null : feed.loadMore,
-                icon: const Icon(Icons.expand_more),
-                label: Text(feed.loadingMore
+              onPressed: feed.loadingMore ? null : feed.loadMore,
+              icon: const Icon(Icons.expand_more),
+              label: Text(
+                feed.loadingMore
                     ? 'Loading…'
                     : feed.moreError != null
-                        ? 'Retry loading more'
-                        : 'Show more $label')),
+                    ? 'Retry loading more'
+                    : 'Show more $label',
+              ),
+            ),
           ],
         ],
       ),
@@ -181,41 +209,42 @@ class _OwnerRecordsViewState extends State<OwnerRecordsView>
   }
 
   Widget _searchField({bool compact = false}) => TextField(
-        key: const Key('owner-record-search'),
-        controller: search,
-        maxLength: 80,
-        textInputAction: TextInputAction.search,
-        decoration: InputDecoration(
-          errorText: inputError,
-          errorMaxLines: 3,
-          labelText: compact ? null : 'Search name, area or service',
-          hintText: compact ? 'Search bookings' : null,
-          isDense: compact,
-          contentPadding: compact
-              ? const EdgeInsets.symmetric(horizontal: 12, vertical: 14)
-              : null,
-          prefixIcon: const Icon(Icons.search),
-          counterText: '',
-          suffixIcon: search.text.isEmpty
-              ? null
-              : IconButton(
-                  tooltip: 'Clear search',
-                  icon: const Icon(Icons.close),
-                  onPressed: () {
-                    search.clear();
-                    _apply();
-                  }),
-        ),
-        onChanged: (_) {
-          debounce?.cancel();
-          setState(() {});
-          debounce = Timer(const Duration(milliseconds: 350), _apply);
-        },
-        onSubmitted: (_) {
-          FocusScope.of(context).unfocus();
-          _apply();
-        },
-      );
+    key: const Key('owner-record-search'),
+    controller: search,
+    maxLength: 80,
+    textInputAction: TextInputAction.search,
+    decoration: InputDecoration(
+      errorText: inputError,
+      errorMaxLines: 3,
+      labelText: compact ? null : 'Search name, area or service',
+      hintText: compact ? 'Search bookings' : null,
+      isDense: compact,
+      contentPadding: compact
+          ? const EdgeInsets.symmetric(horizontal: 12, vertical: 14)
+          : null,
+      prefixIcon: const Icon(Icons.search),
+      counterText: '',
+      suffixIcon: search.text.isEmpty
+          ? null
+          : IconButton(
+              tooltip: 'Clear search',
+              icon: const Icon(Icons.close),
+              onPressed: () {
+                search.clear();
+                _apply();
+              },
+            ),
+    ),
+    onChanged: (_) {
+      debounce?.cancel();
+      setState(() {});
+      debounce = Timer(const Duration(milliseconds: 350), _apply);
+    },
+    onSubmitted: (_) {
+      FocusScope.of(context).unfocus();
+      _apply();
+    },
+  );
 
   Widget _sortMenu() {
     final scheme = Theme.of(context).colorScheme;
@@ -248,14 +277,19 @@ class _OwnerRecordsViewState extends State<OwnerRecordsView>
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
           decoration: BoxDecoration(
             color: oldest ? scheme.primaryContainer : scheme.surface,
-            border: Border.all(color: oldest ? scheme.primary : scheme.outlineVariant),
+            border: Border.all(
+              color: oldest ? scheme.primary : scheme.outlineVariant,
+            ),
             borderRadius: BorderRadius.circular(12),
           ),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(Icons.sort, size: 18, color: scheme.primary),
-            const SizedBox(width: 6),
-            Text('Sort', style: TextStyle(color: scheme.primary)),
-          ]),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.sort, size: 18, color: scheme.primary),
+              const SizedBox(width: 6),
+              Text('Sort', style: TextStyle(color: scheme.primary)),
+            ],
+          ),
         ),
       ),
     );
@@ -264,189 +298,272 @@ class _OwnerRecordsViewState extends State<OwnerRecordsView>
   Widget _bookingControls(int count) {
     final theme = Theme.of(context);
     final scale = MediaQuery.textScalerOf(context);
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      LayoutBuilder(builder: (context, constraints) {
-        if (constraints.maxWidth < scale.scale(14) * 10 + scale.scale(14) * 5 + 24) {
-          return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            _searchField(compact: true),
-            const SizedBox(height: 8),
-            Align(alignment: Alignment.centerRight, child: _sortMenu()),
-          ]);
-        }
-        return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Expanded(child: _searchField(compact: true)),
-          const SizedBox(width: 8),
-          _sortMenu(),
-        ]);
-      }),
-      const SizedBox(height: 10),
-      LayoutBuilder(builder: (context, constraints) {
-        final minWidth = scale.scale(13) * 4 + 16;
-        final columns = constraints.maxWidth >= minWidth * 4 + 12 ? 4 : 2;
-        final width = (constraints.maxWidth - (columns - 1) * 4) / columns;
-        return Wrap(spacing: 4, runSpacing: 4, children: [
-          for (final entry in const {
-            'all': 'All',
-            'pending': 'Pending',
-            'ongoing': 'Ongoing',
-            'history': 'History',
-          }.entries)
-            SizedBox(
-              width: width,
-              child: TextButton(
-                key: ValueKey('owner-booking-tab-${entry.key}'),
-                style: TextButton.styleFrom(
-                  minimumSize: const Size(0, 44),
-                  padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 10),
-                  textStyle: theme.textTheme.labelLarge?.copyWith(fontSize: 13),
-                  backgroundColor: statusTab == entry.key ? theme.colorScheme.primary : null,
-                  foregroundColor: statusTab == entry.key
-                      ? theme.colorScheme.onPrimary
-                      : SemanticColors.of(context).textSecondary,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                ),
-                onPressed: () {
-                  if (statusTab == entry.key) return;
-                  statusTab = entry.key;
-                  historyGroup = 'history';
-                  group = statusTab;
-                  _apply();
-                },
-                child: Semantics(selected: statusTab == entry.key, child: Text(entry.value)),
-              ),
-            ),
-        ]);
-      }),
-      const SizedBox(height: 8),
-      LayoutBuilder(builder: (context, constraints) {
-        final pickerWidth = (154 * scale.scale(12) / 12)
-            .clamp(0.0, constraints.maxWidth).toDouble();
-        final summaryLabel = feed.loading && !feed.hasSnapshot
-            ? 'Checking bookings'
-            : feed.error != null && !feed.hasSnapshot
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        LayoutBuilder(
+          builder: (context, constraints) {
+            if (constraints.maxWidth <
+                scale.scale(14) * 10 + scale.scale(14) * 5 + 24) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _searchField(compact: true),
+                  const SizedBox(height: 8),
+                  Align(alignment: Alignment.centerRight, child: _sortMenu()),
+                ],
+              );
+            }
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: _searchField(compact: true)),
+                const SizedBox(width: 8),
+                _sortMenu(),
+              ],
+            );
+          },
+        ),
+        const SizedBox(height: 10),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final minWidth = scale.scale(13) * 4 + 16;
+            final columns = constraints.maxWidth >= minWidth * 4 + 12 ? 4 : 2;
+            final width = (constraints.maxWidth - (columns - 1) * 4) / columns;
+            return Wrap(
+              spacing: 4,
+              runSpacing: 4,
+              children: [
+                for (final entry in const {
+                  'all': 'All',
+                  'pending': 'Pending',
+                  'ongoing': 'Ongoing',
+                  'history': 'History',
+                }.entries)
+                  SizedBox(
+                    width: width,
+                    child: TextButton(
+                      key: ValueKey('owner-booking-tab-${entry.key}'),
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(0, 44),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 3,
+                          vertical: 10,
+                        ),
+                        textStyle: theme.textTheme.labelLarge?.copyWith(
+                          fontSize: 13,
+                        ),
+                        backgroundColor: statusTab == entry.key
+                            ? theme.colorScheme.primary
+                            : null,
+                        foregroundColor: statusTab == entry.key
+                            ? theme.colorScheme.onPrimary
+                            : SemanticColors.of(context).textSecondary,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      onPressed: () {
+                        if (statusTab == entry.key) return;
+                        statusTab = entry.key;
+                        historyGroup = 'history';
+                        group = statusTab;
+                        _apply();
+                      },
+                      child: Semantics(
+                        selected: statusTab == entry.key,
+                        child: Text(entry.value),
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+        const SizedBox(height: 8),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final pickerWidth = (154 * scale.scale(12) / 12)
+                .clamp(0.0, constraints.maxWidth)
+                .toDouble();
+            final summaryLabel = feed.loading && !feed.hasSnapshot
+                ? 'Checking bookings'
+                : feed.error != null && !feed.hasSnapshot
                 ? 'Bookings unavailable'
                 : '$count ${count == 1 ? 'booking' : 'bookings'} shown';
-        final summary = Text(
-          '$summaryLabel · ${oldest ? 'Oldest' : 'Newest'}',
-          style: theme.textTheme.bodySmall,
-        );
-        final picker = SizedBox(
-          width: pickerWidth,
-          child: Semantics(
-            label: 'History filter',
-            child: InputDecorator(
-              decoration: InputDecoration(
-                enabled: statusTab == 'history',
-                isDense: true,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-              ),
-              child: DropdownButtonHideUnderline(
-                child: DropdownButton<String>(
-                  key: const Key('owner-booking-group'),
-                  value: historyGroup,
-                  isExpanded: true,
-                  isDense: false,
-                  style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurface),
-                  items: const {
-                    'history': 'All history',
-                    'completed': 'Completed',
-                    'cancelled': 'Cancelled',
-                    'declined': 'Declined',
-                  }.entries.map((e) => DropdownMenuItem(value: e.key, child: Text(e.value))).toList(),
-                  onChanged: statusTab != 'history' ? null : (value) {
-                    if (value == null || value == historyGroup) return;
-                    historyGroup = value;
-                    group = value;
-                    _apply();
-                  },
+            final summary = Text(
+              '$summaryLabel · ${oldest ? 'Oldest' : 'Newest'}',
+              style: theme.textTheme.bodySmall,
+            );
+            final picker = SizedBox(
+              width: pickerWidth,
+              child: Semantics(
+                label: 'History filter',
+                child: InputDecorator(
+                  decoration: InputDecoration(
+                    enabled: statusTab == 'history',
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 2,
+                    ),
+                  ),
+                  child: DropdownButtonHideUnderline(
+                    child: DropdownButton<String>(
+                      key: const Key('owner-booking-group'),
+                      value: historyGroup,
+                      isExpanded: true,
+                      isDense: false,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurface,
+                      ),
+                      items:
+                          const {
+                                'history': 'All history',
+                                'completed': 'Completed',
+                                'cancelled': 'Cancelled',
+                                'declined': 'Declined',
+                              }.entries
+                              .map(
+                                (e) => DropdownMenuItem(
+                                  value: e.key,
+                                  child: Text(e.value),
+                                ),
+                              )
+                              .toList(),
+                      onChanged: statusTab != 'history'
+                          ? null
+                          : (value) {
+                              if (value == null || value == historyGroup)
+                                return;
+                              historyGroup = value;
+                              group = value;
+                              _apply();
+                            },
+                    ),
+                  ),
                 ),
               ),
-            ),
-          ),
-        );
-        if (pickerWidth + scale.scale(12) * 7 + 12 > constraints.maxWidth) {
-          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            summary,
-            const SizedBox(height: 8),
-            Align(alignment: Alignment.centerRight, child: picker),
-          ]);
-        }
-        return Row(children: [Expanded(child: summary), const SizedBox(width: 12), picker]);
-      }),
-    ]);
+            );
+            if (pickerWidth + scale.scale(12) * 7 + 12 > constraints.maxWidth) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  summary,
+                  const SizedBox(height: 8),
+                  Align(alignment: Alignment.centerRight, child: picker),
+                ],
+              );
+            }
+            return Row(
+              children: [
+                Expanded(child: summary),
+                const SizedBox(width: 12),
+                picker,
+              ],
+            );
+          },
+        ),
+      ],
+    );
   }
 
   Widget _retry(String text, VoidCallback retry) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: 12),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    padding: const EdgeInsets.symmetric(vertical: 12),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
         Text(text),
-        TextButton(onPressed: retry, child: const Text('Retry'))
-      ]));
+        TextButton(onPressed: retry, child: const Text('Retry')),
+      ],
+    ),
+  );
 
   Widget _provider(BuildContext context, Map<String, dynamic> row) => Card(
-        margin: EdgeInsets.zero,
-        child: Padding(
-            padding: const EdgeInsets.all(18),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(children: [
-                  CircleAvatar(
-                    backgroundColor:
-                        Theme.of(context).colorScheme.primaryContainer,
-                    child: Icon(Icons.cleaning_services_outlined,
-                        color:
-                            Theme.of(context).colorScheme.onPrimaryContainer),
+    margin: EdgeInsets.zero,
+    child: Padding(
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              CircleAvatar(
+                backgroundColor: Theme.of(context).colorScheme.primaryContainer,
+                child: Icon(
+                  Icons.cleaning_services_outlined,
+                  color: Theme.of(context).colorScheme.onPrimaryContainer,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  providerDirectoryName(row),
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                      child: Text(providerDirectoryName(row),
-                          style: const TextStyle(
-                              fontSize: 18, fontWeight: FontWeight.w700))),
-                ]),
-                const SizedBox(height: 6),
-                Row(children: [
-                  const Icon(Icons.location_on_outlined, size: 18),
-                  const SizedBox(width: 4),
-                  Expanded(child: Text(row['service_area'] as String)),
-                ]),
-                const SizedBox(height: 8),
-                Wrap(spacing: 6, runSpacing: 4, children: [
-                  for (final service in providerServices(row))
-                    Chip(
-                        label: Text(service['name'] as String),
-                        visualDensity: VisualDensity.compact),
-                ]),
-                const SizedBox(height: 10),
-                Text(providerRateLabel(row),
-                    style: const TextStyle(fontWeight: FontWeight.w600)),
-                const SizedBox(height: 6),
-                Text(
-                    '${row['rating_average'] == null ? 'No ratings yet' : '${row['rating_average']} / 5'} · ${row['completed_job_count']} completed jobs'),
-                const SizedBox(height: 12),
-                Text('Availability checked when you request cleaning',
-                    style: Theme.of(context).textTheme.bodySmall),
-                const SizedBox(height: 8),
-                OutlinedButton(
-                    onPressed: () => widget.onProvider?.call(row),
-                    child: const Text('View profile')),
-              ],
-            )),
-      );
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              const Icon(Icons.location_on_outlined, size: 18),
+              const SizedBox(width: 4),
+              Expanded(child: Text(row['service_area'] as String)),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            children: [
+              for (final service in providerServices(row))
+                Chip(
+                  label: Text(service['name'] as String),
+                  visualDensity: VisualDensity.compact,
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            providerRateLabel(row),
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '${row['rating_average'] == null ? 'No ratings yet' : '${row['rating_average']} / 5'} · ${row['completed_job_count']} completed jobs',
+          ),
+          const SizedBox(height: 12),
+          Text(
+            'Availability checked when you request cleaning',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton(
+            onPressed: () => widget.onProvider?.call(row),
+            child: const Text('View profile'),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 String providerDirectoryName(Map<String, dynamic> row) =>
     (row['full_name'] as String?)?.trim().isNotEmpty == true
-        ? workspaceText(row['full_name'] as String)
-        : 'Cleaning provider';
+    ? workspaceText(row['full_name'] as String)
+    : 'Cleaning provider';
 List<Map<String, dynamic>> providerServices(Map<String, dynamic> row) =>
     List<Map<String, dynamic>>.from(row['services'] as List);
 String providerRateLabel(Map<String, dynamic> row) => [
-      if (row['hourly_rate'] is num)
-        'RM ${(row['hourly_rate'] as num).toStringAsFixed(2)}/hour',
-      if (row['daily_rate'] is num)
-        'RM ${(row['daily_rate'] as num).toStringAsFixed(2)}/8-hour day',
-    ].join(' · ');
+  if (row['hourly_rate'] is num)
+    'RM ${(row['hourly_rate'] as num).toStringAsFixed(2)}/hour',
+  if (row['daily_rate'] is num)
+    'RM ${(row['daily_rate'] as num).toStringAsFixed(2)}/8-hour day',
+].join(' · ');
 
 /// Owner-facing directory details. A request still uses the existing server-
 /// checked form; browsing this snapshot does not select or reserve a Provider.
@@ -455,9 +572,11 @@ class OwnerProviderDetails extends StatefulWidget {
     super.key,
     required this.row,
     this.onRequestCleaning,
+    this.loadAvatar,
   });
   final Map<String, dynamic> row;
   final Future<void> Function()? onRequestCleaning;
+  final Future<Map<String, dynamic>> Function()? loadAvatar;
 
   @override
   State<OwnerProviderDetails> createState() => _OwnerProviderDetailsState();
@@ -465,6 +584,23 @@ class OwnerProviderDetails extends StatefulWidget {
 
 class _OwnerProviderDetailsState extends State<OwnerProviderDetails> {
   bool _requesting = false;
+  late Future<Map<String, dynamic>>? _avatar = widget.loadAvatar?.call();
+  Widget _publicAvatar(Widget fallback) => _avatar == null
+      ? fallback
+      : FutureBuilder<Map<String, dynamic>>(
+          future: _avatar,
+          builder: (context, s) {
+            final row = s.data;
+            if (row == null || row['provider_id'] != widget.row['provider_id'])
+              return fallback;
+            return ProviderPhotoAvatar(
+              name: providerDirectoryName(widget.row),
+              colourIndex: row['avatar_color_index'] as int? ?? 0,
+              url: row['avatar_url'] as String?,
+              size: 48,
+            );
+          },
+        );
 
   Future<void> _request() async {
     if (_requesting || widget.onRequestCleaning == null) return;
@@ -662,10 +798,12 @@ class _OwnerProviderDetailsState extends State<OwnerProviderDetails> {
                   color: sem.primarySurface,
                   borderRadius: BorderRadius.circular(14),
                 ),
-                child: Icon(
-                  Icons.auto_awesome_outlined,
-                  color: Theme.of(context).colorScheme.primary,
-                  size: 24,
+                child: _publicAvatar(
+                  Icon(
+                    Icons.auto_awesome_outlined,
+                    color: Theme.of(context).colorScheme.primary,
+                    size: 24,
+                  ),
                 ),
               ),
               const SizedBox(width: 12),

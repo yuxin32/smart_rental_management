@@ -16,7 +16,7 @@ enum BookingAcceptanceFailure {
   providerNotAssigned,
   propertyNotRegistered,
   providerUnavailable,
-  rentalWindowIncompatible,
+  sameDayRequired,
   slotConflict,
 }
 
@@ -40,8 +40,8 @@ class BookingAcceptanceResult {
           'The rental unit is no longer registered. The request remains Pending.',
         BookingAcceptanceFailure.providerUnavailable =>
           'The provider is no longer available for the full interval. The request remains Pending.',
-        BookingAcceptanceFailure.rentalWindowIncompatible =>
-          'The interval is outside the rental-unit cleaning window. The request remains Pending.',
+        BookingAcceptanceFailure.sameDayRequired =>
+          'The appointment must start and finish on the same day. The request remains Pending.',
         BookingAcceptanceFailure.slotConflict =>
           'The requested time is no longer available. The request remains Pending.',
         null => 'Booking accepted.',
@@ -179,22 +179,11 @@ class BookingStore extends ChangeNotifier {
           BookingAcceptanceFailure.propertyNotRegistered,
         );
       }
-      if (property != null) {
-        final date = booking.scheduledStart;
-        final windowStart = DateTime(
-            date.year,
-            date.month,
-            date.day,
-            property.cleaningWindowStart.hour,
-            property.cleaningWindowStart.minute);
-        final windowEnd = DateTime(date.year, date.month, date.day,
-            property.cleaningWindowEnd.hour, property.cleaningWindowEnd.minute);
-        if (booking.scheduledStart.isBefore(windowStart) ||
-            booking.scheduledEnd.isAfter(windowEnd)) {
-          return const BookingAcceptanceResult.failure(
-            BookingAcceptanceFailure.rentalWindowIncompatible,
-          );
-        }
+      // No rental-unit cleaning window (migration 071); same-day rule only.
+      if (!_sameDay(booking.scheduledStart, booking.scheduledEnd)) {
+        return const BookingAcceptanceResult.failure(
+          BookingAcceptanceFailure.sameDayRequired,
+        );
       }
     }
     if (_hasBlockingOverlap(booking)) {
@@ -210,6 +199,9 @@ class BookingStore extends ChangeNotifier {
             BookingAcceptanceFailure.invalidState,
           );
   }
+
+  static bool _sameDay(DateTime start, DateTime end) =>
+      start.year == end.year && start.month == end.month && start.day == end.day;
 
   bool _hasBlockingOverlap(DemoBooking candidate) => _bookings.any(
         (existing) =>
@@ -411,24 +403,9 @@ class BookingStore extends ChangeNotifier {
     if (_propertyStore != null && property == null) {
       return 'The rental unit is no longer registered.';
     }
-    if (property != null) {
-      final windowStart = DateTime(
-        newStart.year,
-        newStart.month,
-        newStart.day,
-        property.cleaningWindowStart.hour,
-        property.cleaningWindowStart.minute,
-      );
-      final windowEnd = DateTime(
-        newStart.year,
-        newStart.month,
-        newStart.day,
-        property.cleaningWindowEnd.hour,
-        property.cleaningWindowEnd.minute,
-      );
-      if (newStart.isBefore(windowStart) || newEnd.isAfter(windowEnd)) {
-        return 'The requested interval is outside the rental-unit cleaning window.';
-      }
+    // No rental-unit cleaning window (migration 071); same-day rule only.
+    if (!_sameDay(newStart, newEnd)) {
+      return 'The appointment must start and finish on the same day.';
     }
     if (_providerStore != null) {
       final provider = _providerStore.providers

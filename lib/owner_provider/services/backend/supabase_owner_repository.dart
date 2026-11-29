@@ -186,7 +186,7 @@ class SupabaseOwnerRepository {
     final rows = await client
         .from('property')
         .select(
-          'property_id,unit_name,building_name,address,bedrooms,size_sqft,cleaning_window_start,cleaning_window_end,property_revision',
+          'property_id,unit_name,building_name,address,bedrooms,size_sqft,property_revision',
         )
         .eq('owner_id', _ownerId)
         .order('building_name');
@@ -237,8 +237,6 @@ class SupabaseOwnerRepository {
     required String address,
     required int bedrooms,
     required int sizeSqft,
-    required String cleaningWindowStart,
-    required String cleaningWindowEnd,
     String? areaId,
     String pinLink = '',
   }) async {
@@ -246,9 +244,8 @@ class SupabaseOwnerRepository {
         buildingName.trim().isEmpty ||
         address.trim().isEmpty ||
         bedrooms <= 0 ||
-        sizeSqft <= 0 ||
-        cleaningWindowStart.compareTo(cleaningWindowEnd) >= 0) {
-      throw ArgumentError('Enter valid property details and cleaning window.');
+        sizeSqft <= 0) {
+      throw ArgumentError('Enter valid property details.');
     }
     if (areaId != null) {
       final result = Map<String, dynamic>.from(await _write(
@@ -260,9 +257,7 @@ class SupabaseOwnerRepository {
                   'building_name': buildingName.trim(),
                   'address': address.trim(),
                   'bedrooms': bedrooms,
-                  'size_sqft': sizeSqft,
-                  'cleaning_window_start': cleaningWindowStart,
-                  'cleaning_window_end': cleaningWindowEnd
+                  'size_sqft': sizeSqft
                 },
               })) as Map);
       return result['property_id'] as String;
@@ -276,8 +271,6 @@ class SupabaseOwnerRepository {
           'address': address.trim(),
           'bedrooms': bedrooms,
           'size_sqft': sizeSqft,
-          'cleaning_window_start': cleaningWindowStart,
-          'cleaning_window_end': cleaningWindowEnd,
         })
         .select('property_id')
         .single());
@@ -313,16 +306,13 @@ class SupabaseOwnerRepository {
     required String address,
     required int bedrooms,
     required int sizeSqft,
-    required String cleaningWindowStart,
-    required String cleaningWindowEnd,
   }) async {
     if (unitName.trim().isEmpty ||
         buildingName.trim().isEmpty ||
         address.trim().isEmpty ||
         bedrooms <= 0 ||
-        sizeSqft <= 0 ||
-        cleaningWindowStart.compareTo(cleaningWindowEnd) >= 0) {
-      throw ArgumentError('Enter valid property details and cleaning window.');
+        sizeSqft <= 0) {
+      throw ArgumentError('Enter valid property details.');
     }
     await _write(() async => await client
         .from('property')
@@ -332,8 +322,6 @@ class SupabaseOwnerRepository {
           'address': address.trim(),
           'bedrooms': bedrooms,
           'size_sqft': sizeSqft,
-          'cleaning_window_start': cleaningWindowStart,
-          'cleaning_window_end': cleaningWindowEnd,
         })
         .eq('property_id', propertyId)
         .eq('owner_id', _ownerId));

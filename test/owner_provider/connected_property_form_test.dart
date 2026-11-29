@@ -37,7 +37,6 @@ void main() {
     await chooseBedrooms(tester, 3);
     await tester.ensureVisible(fields.last);
     await tester.enterText(fields.last, '980');
-    await selectPropertyWindow(tester);
     await tester.ensureVisible(find.text('Add property'));
     await tester.tap(find.text('Add property'));
     await tester.pumpAndSettle();
@@ -47,8 +46,8 @@ void main() {
     expect(saved!.buildingName, 'Menara Suria');
     expect(saved!.bedrooms, 3);
     expect(saved!.sizeSqft, 980);
-    expect(saved!.cleaningWindowStart, '08:00');
-    expect(saved!.cleaningWindowEnd, '18:00');
+    // Migration 071: Add rental unit no longer asks for a cleaning window.
+    expect(find.text('Permissible cleaning window'), findsNothing);
   });
 
   testWidgets('uncertain property save keeps fields and blocks duplicate tap',
@@ -69,7 +68,6 @@ void main() {
     await chooseBedrooms(tester, 3);
     await tester.ensureVisible(fields.last);
     await tester.enterText(fields.last, '980');
-    await selectPropertyWindow(tester);
     await tester.ensureVisible(find.text('Add property'));
     await tester.tap(find.text('Add property'));
     await tester.pumpAndSettle();

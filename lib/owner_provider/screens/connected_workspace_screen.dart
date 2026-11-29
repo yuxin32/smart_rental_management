@@ -7,8 +7,10 @@ import '../services/backend/connected_failure_message.dart';
 import '../services/user_session.dart';
 import '../widgets/cancellation_reason_sheet.dart';
 import '../widgets/connected_workspace_components.dart';
+import '../widgets/cleaning_payment_card.dart';
 import '../widgets/connected_state_panel.dart';
 import '../widgets/connected_action_feedback.dart';
+import '../widgets/booking_conflict_recovery.dart';
 import '../services/backend/cursor_feed.dart';
 import '../widgets/connected_paged_list.dart';
 import '../widgets/connected_route_lifecycle.dart';
@@ -30,6 +32,7 @@ class ConnectedWorkspaceScreen extends StatefulWidget {
     required this.backend,
     required this.role,
     this.bookingId,
+    this.showResponseGuide = false,
   });
 
   final SupabaseBackendProvider backend;
@@ -37,6 +40,7 @@ class ConnectedWorkspaceScreen extends StatefulWidget {
 
   /// Single protected booking detail, reached from the original home/inbox UI.
   final String? bookingId;
+  final bool showResponseGuide;
 
   @override
   State<ConnectedWorkspaceScreen> createState() =>
@@ -51,6 +55,7 @@ class _ConnectedWorkspaceScreenState extends State<ConnectedWorkspaceScreen>
   bool _busy = false;
   Future<Map<String, dynamic>?>? _detail;
   ConnectedActionNotice? _actionNotice;
+  String? _timeConflictId;
 
   void _showAction(ConnectedActionState state, String title, String message) {
     if (mounted) {
@@ -125,8 +130,6 @@ class _ConnectedWorkspaceScreenState extends State<ConnectedWorkspaceScreen>
               address: input.address,
               bedrooms: input.bedrooms,
               sizeSqft: input.sizeSqft,
-              cleaningWindowStart: input.cleaningWindowStart,
-              cleaningWindowEnd: input.cleaningWindowEnd,
             );
           },
         ),
@@ -148,8 +151,10 @@ class _ConnectedWorkspaceScreenState extends State<ConnectedWorkspaceScreen>
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (c) => ConnectedProviderSetupScreen(
-          bottomNavigationBar: WorkspaceActions(widget.backend, widget.role)
-              .providerNavigation(c, 'profile', allowActiveNavigation: true),
+          bottomNavigationBar: WorkspaceActions(
+            widget.backend,
+            widget.role,
+          ).providerNavigation(c, 'profile', allowActiveNavigation: true),
           loadWeeklyHours: provider.weeklyState,
           saveWeeklyHours: provider.replaceWeeklyHours,
           loadDayOffConstraints: provider.dayOffConstraints,
@@ -175,8 +180,10 @@ class _ConnectedWorkspaceScreenState extends State<ConnectedWorkspaceScreen>
           loadServiceTypes: owner.serviceTypes,
           findEligible: owner.eligibleProviders,
           findMatches: owner.findMatches,
-          findPackageMatches: widget.backend.cleaningPackages.findPackageMatches,
-          createPackagePending: widget.backend.cleaningPackages.createPackagePending,
+          findPackageMatches:
+              widget.backend.cleaningPackages.findPackageMatches,
+          createPackagePending:
+              widget.backend.cleaningPackages.createPackagePending,
           loadServiceAreas: owner.locations.areas,
           savePropertyLocation: owner.savePropertyLocation,
           createPending: widget.backend.bookings.createPending,
@@ -195,8 +202,10 @@ class _ConnectedWorkspaceScreenState extends State<ConnectedWorkspaceScreen>
 
   Future<void> _apply(String bookingId, String action, {String? reason}) async {
     if (_busy) return;
+    var offerTimeConflict = false;
     setState(() {
       _busy = true;
+      _timeConflictId = null;
       _actionNotice = ConnectedActionNotice(
         ConnectedActionState.working,
         switch (action) {
@@ -213,6 +222,12 @@ class _ConnectedWorkspaceScreenState extends State<ConnectedWorkspaceScreen>
       if (action == 'Accepted') {
         final result = await widget.backend.bookings.acceptPending(bookingId);
         if (!result.accepted) {
+          offerTimeConflict = const {
+            'slot_conflict',
+            'availability',
+          }.contains(result.reason);
+          if (offerTimeConflict && mounted)
+            setState(() => _timeConflictId = bookingId);
           _showAction(
             ConnectedActionState.error,
             'Request not accepted',
@@ -222,16 +237,25 @@ class _ConnectedWorkspaceScreenState extends State<ConnectedWorkspaceScreen>
           _showAction(
             ConnectedActionState.success,
             'Request accepted',
-            'This appointment is confirmed. It now reserves the provider’s time.',
+            'This appointment is confirmed. It now reserves the providerâ€™s time.',
           );
         }
       } else {
-        await widget.backend.bookings
-            .transition(bookingId, action, reason: reason);
+        if (action == 'Declined') {
+          await widget.backend.bookings.declinePending(bookingId, reason ?? '');
+        } else {
+          await widget.backend.bookings.transition(
+            bookingId,
+            action,
+            reason: reason,
+          );
+        }
         _showAction(
           ConnectedActionState.success,
           'Booking updated',
-          'Booking updated to $action.',
+          action == 'Declined'
+              ? 'Request declined. The Owner has an in-app notification with your reason.'
+              : 'Booking updated to $action.',
         );
       }
       if (mounted) setState(_reload);
@@ -272,6 +296,40 @@ class _ConnectedWorkspaceScreenState extends State<ConnectedWorkspaceScreen>
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+    if (offerTimeConflict && mounted) await _resolveTimeConflict(bookingId);
+  }
+
+  Future<void> _resolveTimeConflict(String bookingId) async {
+    if (_busy) return;
+    final decline = await showBookingTimeConflict(context);
+    if (!mounted || decline != true) return;
+    await _apply(bookingId, 'Declined', reason: providerTimeUnavailableReason);
+  }
+
+  Future<void> _requestDecline(String bookingId) async {
+    if (_busy) return;
+    final reason = await showProviderDeclineReason(context);
+    if (!mounted || reason == null) return;
+    await _apply(bookingId, 'Declined', reason: reason);
+  }
+
+  Future<void> _rebook(
+    Map<String, dynamic> row, {
+    required bool sameProvider,
+  }) async {
+    if (_busy || widget.role != UserRole.owner) return;
+    final sent = await WorkspaceActions(
+      widget.backend,
+      UserRole.owner,
+    ).retryDeclinedBooking(context, row, sameProvider: sameProvider);
+    if (mounted && sent) {
+      setState(_reload);
+      _showAction(
+        ConnectedActionState.success,
+        'New request sent',
+        'Waiting for the provider to respond. This declined request stays in History.',
+      );
+    }
   }
 
   Future<void> _requestCancellation(String bookingId) async {
@@ -286,56 +344,71 @@ class _ConnectedWorkspaceScreenState extends State<ConnectedWorkspaceScreen>
       ),
     );
     if (!mounted || selection == null) return;
-    final reason =
-        bookingCancellationReason(selection, forProvider: isProvider);
+    final reason = bookingCancellationReason(
+      selection,
+      forProvider: isProvider,
+    );
     if (reason == null) {
       _notice('A cancellation reason is required.');
       return;
     }
     final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (c) => AlertDialog(
-              title: const Text('Cancel this booking?'),
-              content: Text(
-                  'The booking will be closed and the other participant will be notified.\n\nReason: $reason'),
-              actions: [
-                TextButton(
-                    onPressed: () => Navigator.pop(c, false),
-                    child: const Text('Keep booking')),
-                FilledButton(
-                    onPressed: () => Navigator.pop(c, true),
-                    child: const Text('Confirm cancellation')),
-              ],
-            ));
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Cancel this booking?'),
+        content: Text(
+          'The booking will be closed and the other participant will be notified.\n\nReason: $reason',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Keep booking'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Confirm cancellation'),
+          ),
+        ],
+      ),
+    );
     if (!mounted || confirmed != true) return;
     await _apply(bookingId, 'Cancelled', reason: reason);
   }
 
   Future<void> _editPending(Map<String, dynamic> row) async {
     final actor = widget.backend.client.auth.currentUser?.id;
-    final result = await Navigator.of(context).push<bool>(MaterialPageRoute(
-      builder: (_) => ConnectedPendingEditScreen(
+    final result = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => ConnectedPendingEditScreen(
           row: row,
           canSave: () =>
               actor != null &&
               actor == widget.backend.client.auth.currentUser?.id,
-          save: (start, end, instructions) => widget.backend.bookings
-              .revisePending(
-                  bookingId: row['booking_id'] as String,
-                  start: start,
-                  end: end,
-                  instructions: instructions)),
-    ));
+          save: (start, end, instructions) =>
+              widget.backend.bookings.revisePending(
+                bookingId: row['booking_id'] as String,
+                start: start,
+                end: end,
+                instructions: instructions,
+              ),
+        ),
+      ),
+    );
     if (mounted) {
       setState(_reload);
       if (result == true) _notice('Request changes saved.');
     }
   }
 
-  Future<void> _showHistory(String bookingId,
-      {String? ownerId, String? providerId}) async {
-    final history =
-        widget.backend.bookings.openHistory(bookingId, active: false);
+  Future<void> _showHistory(
+    String bookingId, {
+    String? ownerId,
+    String? providerId,
+  }) async {
+    final history = widget.backend.bookings.openHistory(
+      bookingId,
+      active: false,
+    );
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -349,7 +422,10 @@ class _ConnectedWorkspaceScreenState extends State<ConnectedWorkspaceScreen>
   }
 
   Future<void> _openEvidence(
-      String bookingId, String status, String? propertyName) async {
+    String bookingId,
+    String status,
+    String? propertyName,
+  ) async {
     final evidence = widget.backend.evidence;
     final starting = status == 'Accepted';
     final changed = await Navigator.of(context).push<bool>(
@@ -415,8 +491,9 @@ class _ConnectedWorkspaceScreenState extends State<ConnectedWorkspaceScreen>
 
   void _notice(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   Widget _bookingCard(Map<String, dynamic> row) {
@@ -425,43 +502,68 @@ class _ConnectedWorkspaceScreenState extends State<ConnectedWorkspaceScreen>
         ? null
         : '${workspaceText(row['unit_name'] as String)}, ${workspaceText(row['building_name'] as String)}';
     return ConnectedBookingCard(
+      showResponseGuide: widget.showResponseGuide,
       row: row,
       isProvider: widget.role == UserRole.provider,
       busy: _busy,
       propertyName: propertyName,
-      onAction: (action) => _apply(bookingId, action),
-      onHistory: () => _showHistory(bookingId,
-          ownerId: row['owner_id'] as String?,
-          providerId: row['provider_id'] as String?),
+      onAction: (action) => action == 'Declined'
+          ? _requestDecline(bookingId)
+          : _apply(bookingId, action),
+      onHistory: () => _showHistory(
+        bookingId,
+        ownerId: row['owner_id'] as String?,
+        providerId: row['provider_id'] as String?,
+      ),
       onMessages: () => _openMessages(bookingId),
       onEvidence: () => _openEvidence(
-          bookingId, row['current_status'] as String? ?? '', propertyName),
+        bookingId,
+        row['current_status'] as String? ?? '',
+        propertyName,
+      ),
       onReview: () => _openReview(bookingId),
       onCancel: () => _requestCancellation(bookingId),
       onEdit: () => _editPending(row),
+      onRetryTime: () => _rebook(row, sameProvider: true),
+      onFindAnotherProvider: () => _rebook(row, sameProvider: false),
     );
   }
 
   Widget _detailBody() => FutureBuilder<Map<String, dynamic>?>(
-        future: _detail,
-        builder: (context, snapshot) {
-          if (snapshot.hasError) return _loadError();
-          if (snapshot.connectionState != ConnectionState.done) {
-            return const ConnectedStatePanel(
-                state: ConnectedViewState.loading,
-                title: 'Loading booking',
-                message: 'Checking your latest booking information.');
-          }
-          if (snapshot.data == null) {
-            return const ConnectedStatePanel(
-                state: ConnectedViewState.empty,
-                title: 'Booking unavailable',
-                message:
-                    'This booking is no longer accessible to this account.');
-          }
-          return _bookingCard(snapshot.data!);
-        },
+    future: _detail,
+    builder: (context, snapshot) {
+      if (snapshot.hasError) return _loadError();
+      if (snapshot.connectionState != ConnectionState.done) {
+        return const ConnectedStatePanel(
+          state: ConnectedViewState.loading,
+          title: 'Loading booking',
+          message: 'Checking your latest booking information.',
+        );
+      }
+      if (snapshot.data == null) {
+        return const ConnectedStatePanel(
+          state: ConnectedViewState.empty,
+          title: 'Booking unavailable',
+          message: 'This booking is no longer accessible to this account.',
+        );
+      }
+      final row = snapshot.data!;
+      if (row['current_status'] != 'Completed') return _bookingCard(row);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _bookingCard(row),
+          CleaningPaymentCard(
+            key: ValueKey(row['booking_id']),
+            repository: widget.backend.cleaningPayments,
+            bookingId: row['booking_id'] as String,
+            bookingStatus: row['current_status'] as String,
+            role: widget.role,
+          ),
+        ],
       );
+    },
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -469,11 +571,13 @@ class _ConnectedWorkspaceScreenState extends State<ConnectedWorkspaceScreen>
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
-        title: Text(widget.bookingId != null
-            ? 'Booking details'
-            : owner
-                ? 'Home'
-                : 'My work'),
+        title: Text(
+          widget.bookingId != null
+              ? 'Booking details'
+              : owner
+              ? 'Home'
+              : 'My work',
+        ),
         actions: [
           IconButton(
             tooltip: 'Refresh',
@@ -493,13 +597,21 @@ class _ConnectedWorkspaceScreenState extends State<ConnectedWorkspaceScreen>
         onDismiss: _busy ? null : () => setState(() => _actionNotice = null),
         actionLabel:
             !_busy && _actionNotice?.state == ConnectedActionState.error
-                ? 'Refresh bookings'
-                : null,
+            ? _timeConflictId != null
+                  ? 'Decline: time unavailable'
+                  : 'Refresh bookings'
+            : null,
         onAction: !_busy && _actionNotice?.state == ConnectedActionState.error
-            ? () => setState(() {
-                  _actionNotice = null;
-                  _reload();
-                })
+            ? _timeConflictId != null
+                  ? () {
+                      final id = _timeConflictId;
+                      if (id != null) _resolveTimeConflict(id);
+                    }
+                  : () => setState(() {
+                      _actionNotice = null;
+                      _timeConflictId = null;
+                      _reload();
+                    })
             : null,
         child: ListView(
           padding: const EdgeInsets.all(18),
@@ -527,22 +639,22 @@ class _ConnectedWorkspaceScreenState extends State<ConnectedWorkspaceScreen>
                         (
                           'Properties',
                           value.propertyCount as int,
-                          Icons.apartment_outlined
+                          Icons.apartment_outlined,
                         ),
                         (
                           'Pending',
                           value.pendingCount as int,
-                          Icons.hourglass_top_outlined
+                          Icons.hourglass_top_outlined,
                         ),
                         (
                           'Active',
                           value.activeCount as int,
-                          Icons.cleaning_services_outlined
+                          Icons.cleaning_services_outlined,
                         ),
                         (
                           'Completed',
                           value.completedCount as int,
-                          Icons.task_alt_outlined
+                          Icons.task_alt_outlined,
                         ),
                       ],
                     );
@@ -641,13 +753,15 @@ class _ConnectedWorkspaceScreenState extends State<ConnectedWorkspaceScreen>
                 feed: _bookings!,
                 embedded: true,
                 moreLabel: 'Load older bookings',
-                emptyTitle:
-                    owner ? 'No cleaning bookings yet' : 'No jobs assigned yet',
+                emptyTitle: owner
+                    ? 'No cleaning bookings yet'
+                    : 'No jobs assigned yet',
                 emptyMessage: owner
                     ? 'Find a provider to make your first cleaning request.'
                     : 'New requests will appear here when an Owner selects you.',
-                emptyActionLabel:
-                    owner ? 'Find providers' : 'Manage availability',
+                emptyActionLabel: owner
+                    ? 'Find providers'
+                    : 'Manage availability',
                 onEmptyAction: owner ? _openBookingSearch : _openProviderSetup,
                 itemBuilder: _bookingCard,
               ),
@@ -659,11 +773,11 @@ class _ConnectedWorkspaceScreenState extends State<ConnectedWorkspaceScreen>
   }
 
   Widget _loadError() => ConnectedStatePanel(
-        state: ConnectedViewState.error,
-        title: 'Could not load your information',
-        message:
-            'Check your connection and try again. Your saved information has not been removed.',
-        actionLabel: 'Retry',
-        onAction: _retry,
-      );
+    state: ConnectedViewState.error,
+    title: 'Could not load your information',
+    message:
+        'Check your connection and try again. Your saved information has not been removed.',
+    actionLabel: 'Retry',
+    onAction: _retry,
+  );
 }

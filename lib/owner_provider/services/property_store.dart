@@ -5,7 +5,6 @@ import '../models/demo_data.dart';
 enum PropertySaveFailure {
   notFound,
   invalidFields,
-  invalidCleaningWindow,
   duplicateUnit,
   bookedIdentity,
 }
@@ -22,8 +21,6 @@ class PropertySaveResult {
         PropertySaveFailure.notFound => 'Property not found.',
         PropertySaveFailure.invalidFields =>
           'Enter the unit, building, address, bedrooms and size.',
-        PropertySaveFailure.invalidCleaningWindow =>
-          'The cleaning window must end after it starts.',
         PropertySaveFailure.duplicateUnit =>
           'This unit is already registered in that building.',
         PropertySaveFailure.bookedIdentity =>
@@ -52,8 +49,6 @@ class PropertyStore extends ChangeNotifier {
     required String address,
     required int bedrooms,
     required int sizeSqft,
-    required TimeOfDay cleaningWindowStart,
-    required TimeOfDay cleaningWindowEnd,
   }) {
     final candidate = DemoProperty(
       id: 'prop-local-${DateTime.now().microsecondsSinceEpoch}-${++_sequence}',
@@ -62,8 +57,6 @@ class PropertyStore extends ChangeNotifier {
       address: address.trim(),
       bedrooms: bedrooms,
       sizeSqft: sizeSqft,
-      cleaningWindowStart: cleaningWindowStart,
-      cleaningWindowEnd: cleaningWindowEnd,
     );
     final failure = _validate(candidate);
     if (failure != null) return PropertySaveResult.failure(failure);
@@ -99,11 +92,6 @@ class PropertyStore extends ChangeNotifier {
         property.sizeSqft <= 0) {
       return PropertySaveFailure.invalidFields;
     }
-    final start = property.cleaningWindowStart.hour * 60 +
-        property.cleaningWindowStart.minute;
-    final end = property.cleaningWindowEnd.hour * 60 +
-        property.cleaningWindowEnd.minute;
-    if (end <= start) return PropertySaveFailure.invalidCleaningWindow;
     if (_properties.any((item) =>
         item.id != exceptId &&
         item.unit.toLowerCase() == property.unit.toLowerCase() &&

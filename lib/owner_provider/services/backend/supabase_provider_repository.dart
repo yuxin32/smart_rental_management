@@ -6,6 +6,7 @@ import 'authenticated_memory_cache.dart';
 import 'reference_data.dart';
 import 'provider_profile_snapshot.dart';
 import 'session_snapshot_cache.dart';
+import 'provider_avatar_repository.dart';
 
 /// Provider-managed profile and availability; database triggers protect
 /// confirmed future bookings from an incompatible availability edit.
@@ -21,32 +22,101 @@ class SupabaseProviderRepository {
 
   Future<ProviderProfileSnapshot> myProfile() async {
     final actor = _providerId;
-    final response = await client.rpc('my_provider_profile_with_location');
+    final response = await client.rpc('my_provider_profile_editor');
     if (_providerId != actor) throw StateError('Session changed.');
-    return ProviderProfileSnapshot.parse(
-        Map<String, dynamic>.from(response as Map), actor);
+    return _withAvatar(Map<String, dynamic>.from(response as Map), actor);
+  }
+
+  Future<ProviderProfileSnapshot> _withAvatar(
+    Map<String, dynamic> row,
+    String actor,
+  ) async {
+    row['avatar_url'] = await ProviderAvatarRepository(
+      client,
+    ).signedUrl(row['avatar_path'] as String?);
+    if (_providerId != actor) throw StateError('Session changed.');
+    return ProviderProfileSnapshot.parse(row, actor);
   }
 
   Future<ProviderProfileSnapshot> saveMyProfile(
-      ProviderProfileDraft draft, ProviderProfileSnapshot base) async {
+    ProviderProfileDraft draft,
+    ProviderProfileSnapshot base,
+  ) async {
     final actor = _providerId;
     if (base.id != actor) throw StateError('Session changed.');
-    final response = await _write(() async => await client.rpc(
-            draft.coverageAreaIds.isEmpty
-                ? 'save_my_provider_profile'
-                : 'save_located_provider_profile',
+    if (base.editorWeekly != null) {
+      final avatars = ProviderAvatarRepository(client);
+      String? uploaded;
+      try {
+        if (draft.avatarBytes != null) {
+          try {
+            uploaded = await avatars.upload(draft.avatarBytes!, actor);
+          } catch (_) {
+            throw const ProviderAvatarUploadException();
+          }
+        }
+        if (_providerId != actor) throw StateError('Session changed.');
+        final response = await _write(
+          () async => await client.rpc(
+            'save_provider_profile_editor',
             params: {
               'p_input': draft.json,
               'p_expected_revision': base.revision,
               'p_expected_contact': base.contact,
-              if (draft.coverageAreaIds.isNotEmpty)
-                'p_area_ids': draft.coverageAreaIds.toList(),
-              if (draft.coverageAreaIds.isNotEmpty)
-                'p_pin_link': draft.originPinLink.trim(),
-            }));
+              'p_area_ids': draft.coverageAreaIds.toList(),
+              'p_pin_link': draft.originPinLink.trim(),
+              'p_weekly_changes': draft.weeklyChanges.entries
+                  .map(
+                    (e) => {
+                      'weekday': e.key,
+                      'slots': e.value.map((r) => r.json).toList(),
+                    },
+                  )
+                  .toList(),
+              'p_expected_weekly_revision': base.editorWeekly!.revision,
+              'p_unavailable_dates':
+                  (draft.unavailableDates ?? base.unavailableDates).toList(),
+              'p_expected_unavailable_dates': base.unavailableDates.toList(),
+              'p_avatar_path':
+                  uploaded ?? (draft.removeAvatar ? null : base.avatarPath),
+            },
+          ),
+        );
+        if (_providerId != actor) throw StateError('Session changed.');
+        final row = Map<String, dynamic>.from(response as Map);
+        // Acknowledged save first; only then remove the old unreferenced photo.
+        if (base.avatarPath != null && base.avatarPath != row['avatar_path']) {
+          await avatars.removeUnused(base.avatarPath!, actor);
+        }
+        return _withAvatar(row, actor);
+      } on PostgrestException {
+        // A database rejection confirms rollback. A transport timeout does not;
+        // keep an uncertain uploaded object until the saved profile is checked.
+        if (uploaded != null) await avatars.removeUnused(uploaded, actor);
+        rethrow;
+      }
+    }
+    final response = await _write(
+      () async => await client.rpc(
+        draft.coverageAreaIds.isEmpty
+            ? 'save_my_provider_profile'
+            : 'save_located_provider_profile',
+        params: {
+          'p_input': draft.json,
+          'p_expected_revision': base.revision,
+          'p_expected_contact': base.contact,
+          if (draft.coverageAreaIds.isNotEmpty)
+            'p_area_ids': draft.coverageAreaIds.toList(),
+          if (draft.coverageAreaIds.isNotEmpty)
+            'p_pin_link': draft.originPinLink.trim(),
+        },
+      ),
+    );
     if (_providerId != actor) throw StateError('Session changed.');
     return ProviderProfileSnapshot.parse(
-        Map<String, dynamic>.from(response as Map), actor);
+      Map<String, dynamic>.from(response as Map),
+      actor,
+    );
   }
 
   String get _providerId =>
@@ -80,36 +150,47 @@ class SupabaseProviderRepository {
     if (_providerId != actor) throw StateError('Session changed.');
     if (lease != null && !snapshots!.valid(lease)) {
       throw StateError(
-          'Availability changed during refresh. Retry to verify it.');
+        'Availability changed during refresh. Retry to verify it.',
+      );
     }
     final weekly = results[2] as ProviderWeeklyState;
     final data = ProviderSetupData(
       weeklyState: weekly,
-      services: List.unmodifiable((results[0] as List<Map<String, dynamic>>)
-          .map(
-            (row) => ProviderServiceItem(
-              id: row['service_type_id'] as String,
-              name: row['name'] as String,
-            ),
-          )
-          .toList(growable: false)),
+      services: List.unmodifiable(
+        (results[0] as List<Map<String, dynamic>>)
+            .map(
+              (row) => ProviderServiceItem(
+                id: row['service_type_id'] as String,
+                name: row['name'] as String,
+              ),
+            )
+            .toList(growable: false),
+      ),
       selectedServiceIds: Set.unmodifiable(
-          (results[1] as List<Map<String, dynamic>>)
-              .map((row) => row['service_type_id'] as String)),
+        (results[1] as List<Map<String, dynamic>>).map(
+          (row) => row['service_type_id'] as String,
+        ),
+      ),
       slots: weekly.slots,
       unavailableDates: Set.unmodifiable(
-          (results[3] as List<Map<String, dynamic>>)
-              .map((row) => row['unavailable_on'] as String)),
+        (results[3] as List<Map<String, dynamic>>).map(
+          (row) => row['unavailable_on'] as String,
+        ),
+      ),
     );
     if (lease != null)
-      snapshots!.put('provider:setup', data,
-          lease: lease,
-          bytes: utf8
-                  .encode(jsonEncode([results[0], results[1], results[3]]))
-                  .length +
-              weekly.slots.length * 160 +
-              weekly.required.length * 96 +
-              1024);
+      snapshots!.put(
+        'provider:setup',
+        data,
+        lease: lease,
+        bytes:
+            utf8
+                .encode(jsonEncode([results[0], results[1], results[3]]))
+                .length +
+            weekly.slots.length * 160 +
+            weekly.required.length * 96 +
+            1024,
+      );
     return data;
   }
 
@@ -124,12 +205,15 @@ class SupabaseProviderRepository {
       throw StateError('Session or working hours changed.');
     }
     return ProviderWeeklyState.parse(
-        Map<String, dynamic>.from(response as Map), actor);
+      Map<String, dynamic>.from(response as Map),
+      actor,
+    );
   }
 
   Future<ProviderWeeklyState> replaceWeeklyHours(
-      Map<int, List<ProviderWorkingRange>> days,
-      ProviderWeeklyState expected) async {
+    Map<int, List<ProviderWorkingRange>> days,
+    ProviderWeeklyState expected,
+  ) async {
     final actor = _providerId;
     if (expected.providerId != actor || days.isEmpty || days.length > 7) {
       throw StateError('Check your working hours before saving.');
@@ -139,19 +223,26 @@ class SupabaseProviderRepository {
       if (error != null) throw ArgumentError(error);
     }
     final response = await _write(
-        () async => await client.rpc('replace_my_weekly_hours', params: {
-              'p_expected_revision': expected.revision,
-              'p_changes': days.entries
-                  .map((entry) => {
-                        'weekday': entry.key,
-                        'slots':
-                            entry.value.map((range) => range.json).toList(),
-                      })
-                  .toList(),
-            }));
+      () async => await client.rpc(
+        'replace_my_weekly_hours',
+        params: {
+          'p_expected_revision': expected.revision,
+          'p_changes': days.entries
+              .map(
+                (entry) => {
+                  'weekday': entry.key,
+                  'slots': entry.value.map((range) => range.json).toList(),
+                },
+              )
+              .toList(),
+        },
+      ),
+    );
     if (_providerId != actor) throw StateError('Session changed.');
     return ProviderWeeklyState.parse(
-        Map<String, dynamic>.from(response as Map), actor);
+      Map<String, dynamic>.from(response as Map),
+      actor,
+    );
   }
 
   Future<List<Map<String, dynamic>>> _capabilities() async {
@@ -166,12 +257,12 @@ class SupabaseProviderRepository {
     if (serviceTypeIds.isEmpty) {
       throw ArgumentError('Select at least one cleaning service.');
     }
-    await _write(() async => await client.rpc(
-          'replace_provider_capabilities',
-          params: {
-            'p_service_type_ids': serviceTypeIds.toList(growable: false),
-          },
-        ));
+    await _write(
+      () async => await client.rpc(
+        'replace_provider_capabilities',
+        params: {'p_service_type_ids': serviceTypeIds.toList(growable: false)},
+      ),
+    );
   }
 
   Future<void> saveProfile({
@@ -199,15 +290,19 @@ class SupabaseProviderRepository {
       'bio': bio?.trim(),
     };
     if (existing == null) {
-      await _write(() async => await client.from('provider_profile').insert({
-            'provider_id': _providerId,
-            ...editable,
-          }));
+      await _write(
+        () async => await client.from('provider_profile').insert({
+          'provider_id': _providerId,
+          ...editable,
+        }),
+      );
     } else {
-      await _write(() async => await client
-          .from('provider_profile')
-          .update(editable)
-          .eq('provider_id', _providerId));
+      await _write(
+        () async => await client
+            .from('provider_profile')
+            .update(editable)
+            .eq('provider_id', _providerId),
+      );
     }
   }
 
@@ -245,8 +340,9 @@ class SupabaseProviderRepository {
       throw ArgumentError('Choose a date range of at most two years.');
     }
     final checkedAt = (now ?? DateTime.now()).toUtc();
-    final endUtc =
-        last.add(const Duration(days: 1)).subtract(const Duration(hours: 8));
+    final endUtc = last
+        .add(const Duration(days: 1))
+        .subtract(const Duration(hours: 8));
     void checkSession() {
       if (_providerId != actor || lease != null && !snapshots!.valid(lease)) {
         throw StateError('Session or availability changed. Check dates again.');
@@ -260,14 +356,16 @@ class SupabaseProviderRepository {
       var query = client
           .from('booking')
           .select(
-              'booking_id,provider_id,current_status,requested_start_at,requested_end_at')
+            'booking_id,provider_id,current_status,requested_start_at,requested_end_at',
+          )
           .eq('provider_id', actor)
           .inFilter('current_status', ['Accepted', 'In Progress'])
           .gt('requested_end_at', checkedAt.toIso8601String())
           .lt('requested_start_at', endUtc.toIso8601String());
       if (after != null) query = query.gt('booking_id', after);
       final rows = List<Map<String, dynamic>>.from(
-          await query.order('booking_id').limit(128));
+        await query.order('booking_id').limit(128),
+      );
       checkSession();
       if (rows.isEmpty) {
         complete = true;
@@ -278,8 +376,9 @@ class SupabaseProviderRepository {
         final startRaw = row['requested_start_at'];
         final endRaw = row['requested_end_at'];
         if (id is! String ||
-            !RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
-                .hasMatch(id) ||
+            !RegExp(
+              r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+            ).hasMatch(id) ||
             after != null && id.compareTo(after) <= 0 ||
             row['provider_id'] != actor ||
             !{'Accepted', 'In Progress'}.contains(row['current_status']) ||
@@ -332,10 +431,11 @@ class SupabaseProviderRepository {
       }
     }
     return ProviderDayOffConstraints(
-        firstDate: firstDate,
-        lastDate: lastDate,
-        confirmedDates: Set.unmodifiable(days),
-        unavailableDates: Set.unmodifiable(unavailable));
+      firstDate: firstDate,
+      lastDate: lastDate,
+      confirmedDates: Set.unmodifiable(days),
+      unavailableDates: Set.unmodifiable(unavailable),
+    );
   }
 
   Future<void> addWeeklySlot({
@@ -352,35 +452,42 @@ class SupabaseProviderRepository {
       existing: const [],
     );
     if (error != null) throw ArgumentError(error);
-    await _write(() async => await client.from('provider_weekly_slot').insert({
-          'provider_id': _providerId,
-          'weekday': weekday,
-          'start_time': startTime,
-          'end_time': endTime,
-        }));
+    await _write(
+      () async => await client.from('provider_weekly_slot').insert({
+        'provider_id': _providerId,
+        'weekday': weekday,
+        'start_time': startTime,
+        'end_time': endTime,
+      }),
+    );
   }
 
   Future<void> removeWeeklySlot(String slotId) async {
-    await _write(() async => await client
-        .from('provider_weekly_slot')
-        .delete()
-        .eq('provider_id', _providerId)
-        .eq('slot_id', slotId));
+    await _write(
+      () async => await client
+          .from('provider_weekly_slot')
+          .delete()
+          .eq('provider_id', _providerId)
+          .eq('slot_id', slotId),
+    );
   }
 
   Future<void> addUnavailableDate(String yyyyMmDd) async {
     await _write(
-        () async => await client.from('provider_unavailable_date').insert({
-              'provider_id': _providerId,
-              'unavailable_on': yyyyMmDd,
-            }));
+      () async => await client.from('provider_unavailable_date').insert({
+        'provider_id': _providerId,
+        'unavailable_on': yyyyMmDd,
+      }),
+    );
   }
 
   Future<void> removeUnavailableDate(String yyyyMmDd) async {
-    await _write(() async => await client
-        .from('provider_unavailable_date')
-        .delete()
-        .eq('provider_id', _providerId)
-        .eq('unavailable_on', yyyyMmDd));
+    await _write(
+      () async => await client
+          .from('provider_unavailable_date')
+          .delete()
+          .eq('provider_id', _providerId)
+          .eq('unavailable_on', yyyyMmDd),
+    );
   }
 }

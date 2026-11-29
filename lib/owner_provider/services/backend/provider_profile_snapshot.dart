@@ -1,12 +1,27 @@
 import '../../models/demo_data.dart';
+import 'package:flutter/foundation.dart';
 import '../../features/availability/domain/provider_availability.dart';
 import '../../features/availability/domain/provider_setup.dart';
 
 class ProviderProfileSnapshot {
   ProviderProfileSnapshot._(this.row);
   final Map<String, dynamic> row;
+  ProviderWeeklyState? get editorWeekly => row['weekly_state'] is Map
+      ? ProviderWeeklyState.parse(
+          Map<String, dynamic>.from(row['weekly_state'] as Map),
+          id,
+        )
+      : null;
+  Set<String> get unavailableDates =>
+      Set<String>.from(row['unavailable_dates'] as List? ?? []);
+  Set<String> get confirmedDates =>
+      Set<String>.from(row['confirmed_dates'] as List? ?? []);
+  String? get avatarPath => row['avatar_path'] as String?;
+  String? get avatarUrl => row['avatar_url'] as String?;
   factory ProviderProfileSnapshot.parse(
-      Map<String, dynamic> row, String actor) {
+    Map<String, dynamic> row,
+    String actor,
+  ) {
     if (row['provider_id'] != actor ||
         (row['revision'] as int) < 1 ||
         (row['avatar_color_index'] as int) < 0 ||
@@ -41,20 +56,26 @@ class ProviderProfileSnapshot {
     }
     for (final slot in slots) {
       final day = slot['weekday'] as int;
-      final start =
-          ProviderSlotRules.parseDatabaseTime(slot['start_time'] as String);
-      final end =
-          ProviderSlotRules.parseDatabaseTime(slot['end_time'] as String);
+      final start = ProviderSlotRules.parseDatabaseTime(
+        slot['start_time'] as String,
+      );
+      final end = ProviderSlotRules.parseDatabaseTime(
+        slot['end_time'] as String,
+      );
       if (day < 1 || day > 7 || end <= start)
         throw const FormatException('Invalid slot.');
     }
-    final snapshot = ProviderProfileSnapshot._(Map.unmodifiable({
-      ...row,
-      'services': List.unmodifiable(
-          services.map((s) => Map<String, dynamic>.unmodifiable(s))),
-      'weekly_slots': List.unmodifiable(
-          slots.map((s) => Map<String, dynamic>.unmodifiable(s)))
-    }));
+    final snapshot = ProviderProfileSnapshot._(
+      Map.unmodifiable({
+        ...row,
+        'services': List.unmodifiable(
+          services.map((s) => Map<String, dynamic>.unmodifiable(s)),
+        ),
+        'weekly_slots': List.unmodifiable(
+          slots.map((s) => Map<String, dynamic>.unmodifiable(s)),
+        ),
+      }),
+    );
     // Validate optional field types before a widget renders private data.
     snapshot.name;
     snapshot.bio;
@@ -72,10 +93,11 @@ class ProviderProfileSnapshot {
   String get origin => row['service_origin_address'] as String;
   String get approval => row['approval_status'] as String;
   String get approvalLabel => switch (approval) {
-        'approved' => 'Approved',
-        'pending' => 'Pending review',
-        _ => 'Not approved'
-      };
+    'approved' => 'Approved',
+    'pending' => 'Awaiting approval',
+    'changes_requested' => 'Changes requested',
+    _ => 'Not approved',
+  };
   int get avatar => row['avatar_color_index'] as int;
   bool get sharePhone => row['show_phone_to_owners'] as bool;
   int get completed => row['completed_jobs'] as int;
@@ -92,52 +114,61 @@ class ProviderProfileSnapshot {
       .map((s) => s['id'] as String)
       .toSet();
   DemoProvider get presentation => DemoProvider(
-      id: id,
-      name: name,
-      serviceTypes: services
-          .where((s) => s['selected'] == true)
-          .map((s) => s['name'] as String)
-          .toList(),
-      distanceKm: 0,
-      rating: rating ?? 0,
-      workload: '',
-      score: 0,
-      availability: '',
-      activeBookingCount: active,
-      phone: contact ?? '',
-      email: email,
-      bio: bio,
-      hourlyRate: hourly ?? 0,
-      isVerified: approval == 'approved',
-      avatarColorIndex: avatar,
-      showPhoneToOwners: sharePhone,
-      availabilitySchedule: ProviderAvailabilitySchedule.closed);
+    id: id,
+    name: name,
+    serviceTypes: services
+        .where((s) => s['selected'] == true)
+        .map((s) => s['name'] as String)
+        .toList(),
+    distanceKm: 0,
+    rating: rating ?? 0,
+    workload: '',
+    score: 0,
+    availability: '',
+    activeBookingCount: active,
+    phone: contact ?? '',
+    email: email,
+    bio: bio,
+    hourlyRate: hourly ?? 0,
+    isVerified: approval == 'approved',
+    avatarColorIndex: avatar,
+    showPhoneToOwners: sharePhone,
+    availabilitySchedule: ProviderAvailabilitySchedule.closed,
+  );
   String get weeklySummary {
     const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
     if (slots.isEmpty) return 'No working slots saved yet.';
-    return slots.map((s) {
-      final day = s['weekday'] as int;
-      if (day < 1 || day > 7) throw const FormatException('Invalid weekday');
-      return '${days[day - 1]} ${ProviderSlotRules.databaseTime(ProviderSlotRules.parseDatabaseTime(s['start_time'] as String))}'
-          '–${ProviderSlotRules.databaseTime(ProviderSlotRules.parseDatabaseTime(s['end_time'] as String))}';
-    }).join('\n');
+    return slots
+        .map((s) {
+          final day = s['weekday'] as int;
+          if (day < 1 || day > 7)
+            throw const FormatException('Invalid weekday');
+          return '${days[day - 1]} ${ProviderSlotRules.databaseTime(ProviderSlotRules.parseDatabaseTime(s['start_time'] as String))}'
+              '–${ProviderSlotRules.databaseTime(ProviderSlotRules.parseDatabaseTime(s['end_time'] as String))}';
+        })
+        .join('\n');
   }
 }
 
 class ProviderProfileDraft {
-  const ProviderProfileDraft(
-      {required this.name,
-      required this.bio,
-      required this.phone,
-      required this.area,
-      required this.origin,
-      required this.hourly,
-      required this.daily,
-      required this.avatar,
-      required this.sharePhone,
-      required this.services,
-      this.coverageAreaIds = const {},
-      this.originPinLink = ''});
+  const ProviderProfileDraft({
+    required this.name,
+    required this.bio,
+    required this.phone,
+    required this.area,
+    required this.origin,
+    required this.hourly,
+    required this.daily,
+    required this.avatar,
+    required this.sharePhone,
+    required this.services,
+    this.coverageAreaIds = const {},
+    this.originPinLink = '',
+    this.weeklyChanges = const {},
+    this.unavailableDates,
+    this.avatarBytes,
+    this.removeAvatar = false,
+  });
   final String name, bio, phone, area, origin;
   final double? hourly, daily;
   final int avatar;
@@ -145,16 +176,20 @@ class ProviderProfileDraft {
   final Set<String> services;
   final Set<String> coverageAreaIds;
   final String originPinLink;
+  final Map<int, List<ProviderWorkingRange>> weeklyChanges;
+  final Set<String>? unavailableDates;
+  final Uint8List? avatarBytes;
+  final bool removeAvatar;
   Map<String, dynamic> get json => {
-        'full_name': name.trim(),
-        'bio': bio.trim(),
-        'contact_number': phone.trim().isEmpty ? null : phone.trim(),
-        'service_area': area.trim(),
-        'service_origin_address': origin.trim(),
-        'hourly_rate': hourly,
-        'daily_rate': daily,
-        'avatar_color_index': avatar,
-        'show_phone_to_owners': sharePhone,
-        'service_type_ids': services.toList()
-      };
+    'full_name': name.trim(),
+    'bio': bio.trim(),
+    'contact_number': phone.trim().isEmpty ? null : phone.trim(),
+    'service_area': area.trim(),
+    'service_origin_address': origin.trim(),
+    'hourly_rate': hourly,
+    'daily_rate': daily,
+    'avatar_color_index': avatar,
+    'show_phone_to_owners': sharePhone,
+    'service_type_ids': services.toList(),
+  };
 }

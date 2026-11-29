@@ -5,7 +5,7 @@ import '../../../models/demo_data.dart';
 enum ProviderExclusionReason {
   unsupportedService,
   requestedIntervalNotCovered,
-  rentalWindowIncompatible,
+  sameDayRequired,
   activeBookingConflict,
 }
 
@@ -15,8 +15,8 @@ extension ProviderExclusionReasonLabel on ProviderExclusionReason {
           'Does not support the requested service',
         ProviderExclusionReason.requestedIntervalNotCovered =>
           'Declared availability does not cover the full interval',
-        ProviderExclusionReason.rentalWindowIncompatible =>
-          'Requested interval is outside the rental-unit cleaning window',
+        ProviderExclusionReason.sameDayRequired =>
+          'Requested interval must start and finish on the same day',
         ProviderExclusionReason.activeBookingConflict =>
           'Conflicts with an Accepted or In Progress booking',
       };
@@ -27,21 +27,20 @@ class ProviderMatchRequest {
     required this.serviceType,
     required this.requestedStart,
     required this.requestedEnd,
-    required this.rentalWindowStart,
-    required this.rentalWindowEnd,
   });
 
   final String serviceType;
   final DateTime requestedStart;
   final DateTime requestedEnd;
-  final DateTime rentalWindowStart;
-  final DateTime rentalWindowEnd;
 
   bool get hasValidInterval => requestedEnd.isAfter(requestedStart);
 
-  bool get isInsideRentalWindow =>
-      !requestedStart.isBefore(rentalWindowStart) &&
-      !requestedEnd.isAfter(rentalWindowEnd);
+  /// Rental units have no fixed cleaning window (migration 071); a request
+  /// only has to finish on the day it starts.
+  bool get isSameDay =>
+      requestedStart.year == requestedEnd.year &&
+      requestedStart.month == requestedEnd.month &&
+      requestedStart.day == requestedEnd.day;
 }
 
 class ExcludedProvider {
@@ -154,8 +153,8 @@ class ProviderMatchingService {
     if (!_coversRequestedInterval(provider, request)) {
       reasons.add(ProviderExclusionReason.requestedIntervalNotCovered);
     }
-    if (!request.isInsideRentalWindow) {
-      reasons.add(ProviderExclusionReason.rentalWindowIncompatible);
+    if (!request.isSameDay) {
+      reasons.add(ProviderExclusionReason.sameDayRequired);
     }
     if (_hasActiveBookingConflict(provider, request, bookings)) {
       reasons.add(ProviderExclusionReason.activeBookingConflict);

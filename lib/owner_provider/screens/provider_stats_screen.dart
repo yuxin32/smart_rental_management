@@ -206,11 +206,6 @@ class ProviderStatsScreen extends StatelessWidget {
           padding: const EdgeInsets.all(16),
           children: [
             if (notice != null) notice!,
-            if (snapshot != null)
-              const Padding(
-                  padding: EdgeInsets.only(bottom: 12),
-                  child: Text(
-                      'Acceptance: accepted / decided requests. Completion: completed / ever accepted. Response: time to first accept or decline. Repeat: completed jobs beyond each owner’s first. Missing values show —.')),
             // P1 + P2: Hero with 4 metrics + trend pill
             _buildHeroCard(
               ctx,

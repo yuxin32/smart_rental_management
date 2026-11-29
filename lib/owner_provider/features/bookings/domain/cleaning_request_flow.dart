@@ -1,4 +1,3 @@
-import 'package:flutter/material.dart';
 
 import '../../../features/matching/domain/provider_matching.dart';
 import '../../../models/demo_data.dart';
@@ -29,19 +28,11 @@ class CleaningRequestDraft {
         instructions: instructions,
       );
 
-  ProviderMatchRequest get matchRequest {
-    final date = requestedStart;
-    DateTime atTime(TimeOfDay time) =>
-        DateTime(date.year, date.month, date.day, time.hour, time.minute);
-
-    return ProviderMatchRequest(
-      serviceType: service.id,
-      requestedStart: requestedStart,
-      requestedEnd: requestedEnd,
-      rentalWindowStart: atTime(property.cleaningWindowStart),
-      rentalWindowEnd: atTime(property.cleaningWindowEnd),
-    );
-  }
+  ProviderMatchRequest get matchRequest => ProviderMatchRequest(
+        serviceType: service.id,
+        requestedStart: requestedStart,
+        requestedEnd: requestedEnd,
+      );
 }
 
 class SelectedCleaningRequest {
@@ -65,7 +56,6 @@ class AlternativeWindowService {
   }) {
     if (draft.duration <= Duration.zero || limit <= 0) return const [];
 
-    final request = draft.matchRequest;
     final bookingList = bookings.toList(growable: false);
     final candidates = <DateTime>{};
     final currentTime = now ?? DateTime.now();
@@ -102,14 +92,8 @@ class AlternativeWindowService {
 
       for (final slot
           in provider.availabilitySchedule.slotsFor(draft.requestedStart)) {
-        final availableStart = _later(
-          request.rentalWindowStart,
-          atMinute(slot.startMinute),
-        );
-        final availableEnd = _earlier(
-          request.rentalWindowEnd,
-          atMinute(slot.endMinute),
-        );
+        final availableStart = atMinute(slot.startMinute);
+        final availableEnd = atMinute(slot.endMinute);
         if (!availableEnd.isAfter(availableStart)) continue;
 
         final blocking = bookingList

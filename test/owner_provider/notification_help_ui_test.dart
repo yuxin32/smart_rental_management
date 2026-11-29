@@ -164,7 +164,9 @@ void main() {
     expect(find.byType(SelectableText), findsOneWidget);
     expect(
         find.textContaining(
-            'Platform fees, payments and payouts are not connected'),
+            'Demo payment results are saved separately'),
+        findsOneWidget);
+    expect(find.textContaining('No real payment, platform fee or payout is processed'),
         findsOneWidget);
     await tester.tap(earnings);
     await tester.pumpAndSettle();
@@ -174,7 +176,17 @@ void main() {
     expect(find.text('Contact support'), findsNothing);
     await tester.ensureVisible(find.text('Privacy policy'));
     await tester.pumpAndSettle();
-    expect(find.text('Draft · Review pending'), findsNWidgets(2));
+    expect(find.text('Draft · Review pending'), findsOneWidget);
+    await tester.ensureVisible(find.text('Terms of service'));
+    await tester.tap(find.text('Terms of service'));
+    await tester.pumpAndSettle();
+    expect(find.text('1. Using Smart Rental'), findsOneWidget);
+    expect(find.text('DRAFT — NOT PUBLISHED'), findsNothing);
+    expect(find.text('Copy review draft'), findsNothing);
+    expect(find.textContaining('These draft terms'), findsNothing);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Privacy policy'));
     await tester.tap(find.text('Privacy policy'));
     await tester.pumpAndSettle();
     expect(find.textContaining('not been published as a final privacy notice'),

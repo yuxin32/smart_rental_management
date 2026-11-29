@@ -53,13 +53,9 @@ class _NewBookingScreenState extends State<NewBookingScreen> {
       title: 'Requested start time',
       description:
           'Choose a requested time. Eligibility is checked when you search. MYT (UTC+8).',
-      firstMinute: _property == null
-          ? 0
-          : timeOfDayMinutes(_property!.cleaningWindowStart),
-      lastMinute: _property == null
-          ? 1439
-          : timeOfDayMinutes(_property!.cleaningWindowEnd) -
-              (_durationHours ?? 1) * 60,
+      // Same-day rule only; Provider hours are checked when you search.
+      firstMinute: 0,
+      lastMinute: 1439 - (_durationHours ?? 1) * 60,
     );
     if (picked != null && mounted) setState(() => _time = picked);
   }
@@ -140,7 +136,6 @@ class _NewBookingScreenState extends State<NewBookingScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final sem = SemanticColors.of(context);
     final properties = AppProviders.of(context).propertyStore.properties;
     final selectedDate =
         _date == null ? null : DateFormat('d MMM y').format(_date!);
@@ -171,13 +166,6 @@ class _NewBookingScreenState extends State<NewBookingScreen> {
                     value == null ? 'Select a rental unit' : null,
               ),
             ),
-            if (_property != null) ...[
-              const SizedBox(height: 8),
-              Text(
-                'Cleaning window: ${_formatTime(_property!.cleaningWindowStart)}–${_formatTime(_property!.cleaningWindowEnd)}',
-                style: TextStyle(fontSize: 12, color: sem.textSecondary),
-              ),
-            ],
             const SizedBox(height: 22),
             _section(
               title: 'Cleaning service',

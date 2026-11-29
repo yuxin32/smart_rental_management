@@ -12,6 +12,7 @@
 //   PP7 Phone number respects provider.showPhoneToOwners (Round 7 privacy)
 
 import 'package:flutter/material.dart';
+import '../widgets/provider_photo_avatar.dart';
 import '../models/demo_data.dart';
 import '../theme/app_theme.dart';
 import '../widgets/section_header.dart';
@@ -20,18 +21,20 @@ import '../widgets/profile_sign_out_confirmation.dart';
 import '../services/backend/provider_profile_snapshot.dart';
 
 class ProviderProfileScreen extends StatelessWidget {
-  const ProviderProfileScreen(
-      {super.key,
-      required this.provider,
-      this.heroColor,
-      this.onSelect,
-      this.snapshot,
-      this.onEdit,
-      this.onRefresh,
-      this.onManageAvailability,
-      this.onSettings,
-      this.refreshNotice,
-      this.bottomNavigationBar});
+  const ProviderProfileScreen({
+    super.key,
+    required this.provider,
+    this.heroColor,
+    this.onSelect,
+    this.snapshot,
+    this.onEdit,
+    this.onRefresh,
+    this.onManageAvailability,
+    this.onSettings,
+    this.refreshNotice,
+    this.applicationNotice,
+    this.bottomNavigationBar,
+  });
   final DemoProvider provider;
   final Color? heroColor;
   final VoidCallback? onSelect;
@@ -40,11 +43,13 @@ class ProviderProfileScreen extends StatelessWidget {
   final Widget? bottomNavigationBar;
   final ValueChanged<String>? onSettings;
   final Widget? refreshNotice;
+  final Widget? applicationNotice;
   bool get connected => snapshot != null;
 
   @override
   Widget build(BuildContext context) {
-    final heroColorFinal = heroColor ??
+    final heroColorFinal =
+        heroColor ??
         (Theme.of(context).brightness == Brightness.dark
             ? const Color(0xFF244966)
             : AppColors.primary);
@@ -53,7 +58,8 @@ class ProviderProfileScreen extends StatelessWidget {
       body: CustomScrollView(
         slivers: [
           SliverAppBar(
-            expandedHeight: (connected ? 160 : 200) +
+            expandedHeight:
+                (connected ? 160 : 200) +
                 (MediaQuery.textScalerOf(context).scale(1) - 1) *
                     (connected ? 180 : 260),
             pinned: true,
@@ -62,9 +68,10 @@ class ProviderProfileScreen extends StatelessWidget {
             actions: connected
                 ? [
                     IconButton(
-                        onPressed: onRefresh,
-                        tooltip: 'Refresh profile',
-                        icon: const Icon(Icons.refresh)),
+                      onPressed: onRefresh,
+                      tooltip: 'Refresh profile',
+                      icon: const Icon(Icons.refresh),
+                    ),
                   ]
                 : null,
             flexibleSpace: FlexibleSpaceBar(
@@ -73,7 +80,8 @@ class ProviderProfileScreen extends StatelessWidget {
                   gradient: LinearGradient(
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
-                    colors: Theme.of(context).brightness == Brightness.dark &&
+                    colors:
+                        Theme.of(context).brightness == Brightness.dark &&
                             heroColor == null
                         ? AppTheme.darkHeroGradient.colors
                         : [heroColorFinal, heroColorFinal.withOpacity(0.7)],
@@ -100,7 +108,7 @@ class ProviderProfileScreen extends StatelessWidget {
                                         Color(0xFF6366F1),
                                         Color(0xFFFB8C00),
                                         Color(0xFFEF4444),
-                                        Color(0xFF8B5CF6)
+                                        Color(0xFF8B5CF6),
                                       ][snapshot!.avatar]
                                     : Colors.white.withOpacity(0.2),
                                 borderRadius: BorderRadius.circular(28),
@@ -109,16 +117,23 @@ class ProviderProfileScreen extends StatelessWidget {
                                   width: 2,
                                 ),
                               ),
-                              child: Center(
-                                child: Text(
-                                  _initials(provider.name),
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 22,
-                                  ),
-                                ),
-                              ),
+                              child: connected
+                                  ? ProviderPhotoAvatar(
+                                      name: provider.name,
+                                      colourIndex: snapshot!.avatar,
+                                      url: snapshot!.avatarUrl,
+                                      size: 48,
+                                    )
+                                  : Center(
+                                      child: Text(
+                                        _initials(provider.name),
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 22,
+                                        ),
+                                      ),
+                                    ),
                             ),
                             const SizedBox(width: 14),
                             Expanded(
@@ -149,10 +164,13 @@ class ProviderProfileScreen extends StatelessWidget {
                                   ),
                                   if (connected) ...[
                                     const SizedBox(height: 6),
-                                    Text(snapshot!.approvalLabel,
-                                        style: const TextStyle(
-                                            color: Colors.white70,
-                                            fontSize: 12)),
+                                    Text(
+                                      snapshot!.approvalLabel,
+                                      style: const TextStyle(
+                                        color: Colors.white70,
+                                        fontSize: 12,
+                                      ),
+                                    ),
                                   ],
                                 ],
                               ),
@@ -166,26 +184,31 @@ class ProviderProfileScreen extends StatelessWidget {
                                 ),
                                 decoration: BoxDecoration(
                                   color: Colors.white.withOpacity(0.14),
-                                  borderRadius:
-                                      BorderRadius.circular(AppRadius.pill),
+                                  borderRadius: BorderRadius.circular(
+                                    AppRadius.pill,
+                                  ),
                                 ),
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Icon(Icons.circle,
-                                        color: connected
-                                            ? Colors.white70
-                                            : AppColors.onlineDot,
-                                        size: 7),
+                                    Icon(
+                                      Icons.circle,
+                                      color: connected
+                                          ? Colors.white70
+                                          : AppColors.onlineDot,
+                                      size: 7,
+                                    ),
                                     const SizedBox(width: 6),
                                     Text(
-                                        connected
-                                            ? snapshot!.approvalLabel
-                                            : 'Online',
-                                        style: const TextStyle(
-                                            color: Colors.white,
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w600)),
+                                      connected
+                                          ? snapshot!.approvalLabel
+                                          : 'Online',
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
                                   ],
                                 ),
                               ),
@@ -199,7 +222,7 @@ class ProviderProfileScreen extends StatelessWidget {
                                 label: 'Rating',
                                 value: connected
                                     ? (snapshot!.rating?.toStringAsFixed(1) ??
-                                        '—')
+                                          '—')
                                     : provider.rating.toStringAsFixed(1),
                                 sub: '/ 5.0',
                               ),
@@ -218,20 +241,20 @@ class ProviderProfileScreen extends StatelessWidget {
                                     : 'Rate',
                                 value: connected
                                     ? (snapshot!.hourly != null
-                                        ? 'RM ${snapshot!.hourly!.toStringAsFixed(2)}'
-                                        : snapshot!.daily != null
-                                            ? 'RM ${snapshot!.daily!.toStringAsFixed(2)}'
-                                            : '—')
+                                          ? 'RM ${snapshot!.hourly!.toStringAsFixed(2)}'
+                                          : snapshot!.daily != null
+                                          ? 'RM ${snapshot!.daily!.toStringAsFixed(2)}'
+                                          : '—')
                                     : provider.hasRankingBreakdown
-                                        ? '${(provider.score * 100).round()}%'
-                                        : 'RM ${provider.hourlyRate.toStringAsFixed(0)}',
+                                    ? '${(provider.score * 100).round()}%'
+                                    : 'RM ${provider.hourlyRate.toStringAsFixed(0)}',
                                 sub: connected
                                     ? (snapshot!.hourly != null
-                                        ? '/ hour'
-                                        : '/ 8 hours')
+                                          ? '/ hour'
+                                          : '/ 8 hours')
                                     : provider.hasRankingBreakdown
-                                        ? 'request score'
-                                        : '/ hour',
+                                    ? 'request score'
+                                    : '/ hour',
                                 highlight: provider.hasRankingBreakdown,
                               ),
                             ],
@@ -246,9 +269,11 @@ class ProviderProfileScreen extends StatelessWidget {
           ),
           if (refreshNotice != null)
             SliverToBoxAdapter(
-                child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: refreshNotice)),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: refreshNotice,
+              ),
+            ),
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -258,6 +283,10 @@ class ProviderProfileScreen extends StatelessWidget {
                   if (connected) ...[
                     _buildProfileActions(),
                     const SizedBox(height: 16),
+                    if (applicationNotice != null) ...[
+                      applicationNotice!,
+                      const SizedBox(height: 16),
+                    ],
                   ],
                   connected
                       ? _buildServiceProfileCard(context)
@@ -284,16 +313,18 @@ class ProviderProfileScreen extends StatelessWidget {
                                     ScaffoldMessenger.of(context).showSnackBar(
                                       const SnackBar(
                                         content: Text(
-                                            'Messaging opens after a booking is accepted.'),
+                                          'Messaging opens after a booking is accepted.',
+                                        ),
                                         behavior: SnackBarBehavior.floating,
                                       ),
                                     );
                                   },
                             icon: Icon(
-                                connected
-                                    ? Icons.schedule
-                                    : Icons.chat_bubble_outline,
-                                size: 16),
+                              connected
+                                  ? Icons.schedule
+                                  : Icons.chat_bubble_outline,
+                              size: 16,
+                            ),
                             label: Text(connected ? 'Availability' : 'Message'),
                           ),
                         ),
@@ -303,11 +334,12 @@ class ProviderProfileScreen extends StatelessWidget {
                             child: FilledButton.icon(
                               onPressed: connected ? onEdit : onSelect,
                               icon: Icon(
-                                  connected ? Icons.edit_outlined : Icons.check,
-                                  size: 16),
-                              label: Text(connected
-                                  ? 'Edit profile'
-                                  : 'Select provider'),
+                                connected ? Icons.edit_outlined : Icons.check,
+                                size: 16,
+                              ),
+                              label: Text(
+                                connected ? 'Edit profile' : 'Select provider',
+                              ),
                             ),
                           ),
                         ],
@@ -318,66 +350,85 @@ class ProviderProfileScreen extends StatelessWidget {
                       const SizedBox(height: 24),
                       const SectionHeader(title: 'Personal details'),
                       Card(
-                          child: ListTile(
-                              leading: const Icon(Icons.person_outline),
-                              title: const Text('Edit profile'),
-                              trailing: const Icon(Icons.chevron_right),
-                              onTap: () => onSettings!('edit_profile'))),
+                        child: ListTile(
+                          leading: const Icon(Icons.person_outline),
+                          title: const Text('Edit profile'),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: () => onSettings!('edit_profile'),
+                        ),
+                      ),
                     ],
                     const SizedBox(height: 24),
                     const SectionHeader(title: 'Preferences'),
                     Card(
-                        child: Column(children: [
-                      ListTile(
-                          leading: const Icon(Icons.notifications_outlined),
-                          title: const Text('Notifications'),
-                          trailing: const Icon(Icons.chevron_right),
-                          onTap: () => onSettings!('notifications')),
-                      const Divider(height: 1),
-                      ListTile(
-                          leading: const Icon(Icons.brightness_auto_outlined),
-                          title: const Text('Appearance'),
-                          subtitle: const Text('System, Light or Dark'),
-                          trailing: const Icon(Icons.chevron_right),
-                          onTap: () => onSettings!('appearance')),
-                    ])),
+                      child: Column(
+                        children: [
+                          ListTile(
+                            leading: const Icon(Icons.notifications_outlined),
+                            title: const Text('Notifications'),
+                            trailing: const Icon(Icons.chevron_right),
+                            onTap: () => onSettings!('notifications'),
+                          ),
+                          const Divider(height: 1),
+                          ListTile(
+                            leading: const Icon(Icons.brightness_auto_outlined),
+                            title: const Text('Appearance'),
+                            subtitle: const Text('System, Light or Dark'),
+                            trailing: const Icon(Icons.chevron_right),
+                            onTap: () => onSettings!('appearance'),
+                          ),
+                        ],
+                      ),
+                    ),
                     const SizedBox(height: 16),
                     const SectionHeader(title: 'Activity & reports'),
                     Card(
-                        child: ListTile(
-                            leading: const Icon(Icons.insights_outlined),
-                            title: const Text('My statistics'),
-                            subtitle:
-                                const Text('Completed jobs and work trends'),
-                            trailing: const Icon(Icons.chevron_right),
-                            onTap: () => onSettings!('stats'))),
+                      child: ListTile(
+                        leading: const Icon(Icons.insights_outlined),
+                        title: const Text('My statistics'),
+                        subtitle: const Text('Completed jobs and work trends'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => onSettings!('stats'),
+                      ),
+                    ),
                     const SizedBox(height: 16),
                     const SectionHeader(title: 'Account & help'),
                     Card(
-                        child: Column(children: [
-                      ListTile(
-                          leading: const Icon(Icons.shield_outlined),
-                          title: const Text('Privacy & security'),
-                          trailing: const Icon(Icons.chevron_right),
-                          onTap: () => onSettings!('privacy')),
-                      const Divider(height: 1),
-                      ListTile(
-                          leading: const Icon(Icons.help_outline),
-                          title: const Text('About & help'),
-                          trailing: const Icon(Icons.chevron_right),
-                          onTap: () => onSettings!('about')),
-                      const Divider(height: 1),
-                      ListTile(
-                          leading: Icon(Icons.logout,
-                              color: Theme.of(context).colorScheme.error),
-                          title: Text('Sign out',
+                      child: Column(
+                        children: [
+                          ListTile(
+                            leading: const Icon(Icons.shield_outlined),
+                            title: const Text('Privacy & security'),
+                            trailing: const Icon(Icons.chevron_right),
+                            onTap: () => onSettings!('privacy'),
+                          ),
+                          const Divider(height: 1),
+                          ListTile(
+                            leading: const Icon(Icons.help_outline),
+                            title: const Text('About & help'),
+                            trailing: const Icon(Icons.chevron_right),
+                            onTap: () => onSettings!('about'),
+                          ),
+                          const Divider(height: 1),
+                          ListTile(
+                            leading: Icon(
+                              Icons.logout,
+                              color: Theme.of(context).colorScheme.error,
+                            ),
+                            title: Text(
+                              'Sign out',
                               style: TextStyle(
-                                  color: Theme.of(context).colorScheme.error)),
-                          onTap: () => confirmProfileSignOut(
-                                context,
-                                () => onSettings!('sign-out'),
-                              )),
-                    ])),
+                                color: Theme.of(context).colorScheme.error,
+                              ),
+                            ),
+                            onTap: () => confirmProfileSignOut(
+                              context,
+                              () => onSettings!('sign-out'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ],
                   const SizedBox(height: 24),
                 ],
@@ -390,92 +441,126 @@ class ProviderProfileScreen extends StatelessWidget {
   }
 
   Widget _buildProfileDetailRow(
-      BuildContext context, String label, String value) {
+    BuildContext context,
+    String label,
+    String value,
+  ) {
     final sem = SemanticColors.of(context);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Expanded(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
             flex: 2,
-            child: Text(label, style: TextStyle(color: sem.textSecondary))),
-        const SizedBox(width: 12),
-        Expanded(
+            child: Text(label, style: TextStyle(color: sem.textSecondary)),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
             flex: 3,
-            child: Text(value,
-                style: TextStyle(
-                    color: sem.textPrimary, fontWeight: FontWeight.w600))),
-      ]),
+            child: Text(
+              value,
+              style: TextStyle(
+                color: sem.textPrimary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
   Widget _buildServiceProfileCard(BuildContext context) {
     final sem = SemanticColors.of(context);
     return Card(
-        child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const SectionHeader(title: 'Service profile'),
-                const SizedBox(height: 10),
-                Text(
-                    snapshot!.bio.isEmpty
-                        ? 'No introduction added yet.'
-                        : snapshot!.bio,
-                    style: TextStyle(color: sem.textPrimary)),
-                const SizedBox(height: 10),
-                _buildProfileDetailRow(context, 'Service area', snapshot!.area),
-                _buildProfileDetailRow(
-                    context,
-                    'Hourly rate',
-                    snapshot!.hourly == null
-                        ? 'Not offered'
-                        : 'RM ${snapshot!.hourly!.toStringAsFixed(2)} / hour'),
-                _buildProfileDetailRow(
-                    context,
-                    'Daily rate',
-                    snapshot!.daily == null
-                        ? 'Not offered'
-                        : 'RM ${snapshot!.daily!.toStringAsFixed(2)} / 8 hours'),
-                const Divider(height: 24),
-                Text('Services offered',
-                    style: TextStyle(color: sem.textSecondary)),
-                const SizedBox(height: 8),
-                if (provider.serviceTypes.isEmpty)
-                  Text('No services selected yet.',
-                      style: TextStyle(color: sem.textSecondary)),
-                Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: provider.serviceTypes
-                        .map((service) => Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 6),
-                              decoration: BoxDecoration(
-                                  color: sem.primarySurface,
-                                  borderRadius: BorderRadius.circular(6)),
-                              child: Text(_serviceLabel(service),
-                                  style: TextStyle(
-                                      color: sem.textPrimary, fontSize: 12)),
-                            ))
-                        .toList()),
-              ],
-            )));
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const SectionHeader(title: 'Service profile'),
+            const SizedBox(height: 10),
+            Text(
+              snapshot!.bio.isEmpty
+                  ? 'No introduction added yet.'
+                  : snapshot!.bio,
+              style: TextStyle(color: sem.textPrimary),
+            ),
+            const SizedBox(height: 10),
+            _buildProfileDetailRow(context, 'Service area', snapshot!.area),
+            _buildProfileDetailRow(
+              context,
+              'Hourly rate',
+              snapshot!.hourly == null
+                  ? 'Not offered'
+                  : 'RM ${snapshot!.hourly!.toStringAsFixed(2)} / hour',
+            ),
+            _buildProfileDetailRow(
+              context,
+              'Daily rate',
+              snapshot!.daily == null
+                  ? 'Not offered'
+                  : 'RM ${snapshot!.daily!.toStringAsFixed(2)} / 8 hours',
+            ),
+            const Divider(height: 24),
+            Text(
+              'Services offered',
+              style: TextStyle(color: sem.textSecondary),
+            ),
+            const SizedBox(height: 8),
+            if (provider.serviceTypes.isEmpty)
+              Text(
+                'No services selected yet.',
+                style: TextStyle(color: sem.textSecondary),
+              ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: provider.serviceTypes
+                  .map(
+                    (service) => Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: sem.primarySurface,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        _serviceLabel(service),
+                        style: TextStyle(color: sem.textPrimary, fontSize: 12),
+                      ),
+                    ),
+                  )
+                  .toList(),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
-  Widget _buildProfileActions() => Row(children: [
-        Expanded(
-            child: FilledButton.icon(
-                onPressed: onEdit,
-                icon: const Icon(Icons.edit_outlined, size: 16),
-                label: const Text('Edit profile'))),
-        const SizedBox(width: 8),
-        Expanded(
-            child: OutlinedButton.icon(
-                onPressed: onManageAvailability,
-                icon: const Icon(Icons.schedule, size: 16),
-                label: const Text('Availability'))),
-      ]);
+  Widget _buildProfileActions() => Row(
+    children: [
+      Expanded(
+        child: FilledButton.icon(
+          onPressed: onEdit,
+          icon: const Icon(Icons.edit_outlined, size: 16),
+          label: const Text('Edit profile'),
+        ),
+      ),
+      const SizedBox(width: 8),
+      Expanded(
+        child: OutlinedButton.icon(
+          onPressed: onManageAvailability,
+          icon: const Icon(Icons.schedule, size: 16),
+          label: const Text('Availability'),
+        ),
+      ),
+    ],
+  );
 
   String _initials(String name) {
     final parts = name.trim().split(RegExp(r'\s+'));
@@ -513,17 +598,18 @@ class ProviderProfileScreen extends StatelessWidget {
             ),
             const SizedBox(height: 2),
             FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  value,
-                  maxLines: 1,
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                    color: highlight ? AppColors.primary : Colors.white,
-                  ),
-                )),
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                value,
+                maxLines: 1,
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  color: highlight ? AppColors.primary : Colors.white,
+                ),
+              ),
+            ),
             Text(
               sub,
               style: TextStyle(
@@ -543,29 +629,37 @@ class ProviderProfileScreen extends StatelessWidget {
     final sem = SemanticColors.of(context);
     if (connected)
       return Card(
-          child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const SectionHeader(title: 'About your service'),
-                    const SizedBox(height: 12),
-                    Text(
-                        snapshot!.bio.isEmpty
-                            ? 'No introduction added yet.'
-                            : snapshot!.bio,
-                        style: TextStyle(color: sem.textPrimary)),
-                    const SizedBox(height: 12),
-                    Text('Service area: ${snapshot!.area}',
-                        style: TextStyle(color: sem.textSecondary)),
-                    const SizedBox(height: 8),
-                    Text(
-                        'Hourly: ${snapshot!.hourly == null ? 'Not offered' : 'RM ${snapshot!.hourly!.toStringAsFixed(2)} / hour'}',
-                        style: TextStyle(color: sem.textSecondary)),
-                    Text(
-                        'Daily: ${snapshot!.daily == null ? 'Not offered' : 'RM ${snapshot!.daily!.toStringAsFixed(2)} / 8 hours'}',
-                        style: TextStyle(color: sem.textSecondary)),
-                  ])));
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SectionHeader(title: 'About your service'),
+              const SizedBox(height: 12),
+              Text(
+                snapshot!.bio.isEmpty
+                    ? 'No introduction added yet.'
+                    : snapshot!.bio,
+                style: TextStyle(color: sem.textPrimary),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'Service area: ${snapshot!.area}',
+                style: TextStyle(color: sem.textSecondary),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Hourly: ${snapshot!.hourly == null ? 'Not offered' : 'RM ${snapshot!.hourly!.toStringAsFixed(2)} / hour'}',
+                style: TextStyle(color: sem.textSecondary),
+              ),
+              Text(
+                'Daily: ${snapshot!.daily == null ? 'Not offered' : 'RM ${snapshot!.daily!.toStringAsFixed(2)} / 8 hours'}',
+                style: TextStyle(color: sem.textSecondary),
+              ),
+            ],
+          ),
+        ),
+      );
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -584,9 +678,7 @@ class ProviderProfileScreen extends StatelessWidget {
               decoration: BoxDecoration(
                 color: AppColors.positive.withOpacity(0.08),
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(
-                  color: AppColors.positive.withOpacity(0.24),
-                ),
+                border: Border.all(color: AppColors.positive.withOpacity(0.24)),
               ),
               child: Row(
                 children: [
@@ -700,24 +792,31 @@ class ProviderProfileScreen extends StatelessWidget {
             Row(
               children: [
                 _statTile(
-                    connected ? '${snapshot!.completed}' : '128',
-                    'Jobs done',
-                    Icons.check_circle_outline,
-                    Theme.of(context).colorScheme.primary,
-                    sem),
+                  connected ? '${snapshot!.completed}' : '128',
+                  'Jobs done',
+                  Icons.check_circle_outline,
+                  Theme.of(context).colorScheme.primary,
+                  sem,
+                ),
                 const SizedBox(width: 8),
                 _statTile(
-                    connected
-                        ? (snapshot!.rating?.toStringAsFixed(1) ?? '—')
-                        : '4.8',
-                    'Avg rating',
-                    Icons.star,
-                    Theme.of(context).colorScheme.secondary,
-                    sem),
+                  connected
+                      ? (snapshot!.rating?.toStringAsFixed(1) ?? '—')
+                      : '4.8',
+                  'Avg rating',
+                  Icons.star,
+                  Theme.of(context).colorScheme.secondary,
+                  sem,
+                ),
                 if (!connected) ...[
                   const SizedBox(width: 8),
-                  _statTile('96%', 'On time', Icons.access_time,
-                      Theme.of(context).colorScheme.primary, sem),
+                  _statTile(
+                    '96%',
+                    'On time',
+                    Icons.access_time,
+                    Theme.of(context).colorScheme.primary,
+                    sem,
+                  ),
                 ],
               ],
             ),
@@ -771,18 +870,21 @@ class ProviderProfileScreen extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             SectionHeader(
-                title: 'Services offered',
-                subtitle: connected
-                    ? 'Saved cleaning capabilities'
-                    : 'Tap to filter jobs'),
+              title: 'Services offered',
+              subtitle: connected
+                  ? 'Saved cleaning capabilities'
+                  : 'Tap to filter jobs',
+            ),
             const SizedBox(height: 12),
             Wrap(
               spacing: 8,
               runSpacing: 8,
               children: provider.serviceTypes.map((s) {
                 return Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
                   decoration: BoxDecoration(
                     color: sem.primarySurface,
                     borderRadius: BorderRadius.circular(6),
@@ -798,14 +900,15 @@ class ProviderProfileScreen extends StatelessWidget {
                       ),
                       const SizedBox(width: 4),
                       Flexible(
-                          child: Text(
-                        _serviceLabel(s),
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: sem.textPrimary,
+                        child: Text(
+                          _serviceLabel(s),
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: sem.textPrimary,
+                          ),
                         ),
-                      )),
+                      ),
                     ],
                   ),
                 );
@@ -823,34 +926,42 @@ class ProviderProfileScreen extends StatelessWidget {
     final sem = SemanticColors.of(context);
     if (connected)
       return Card(
-          child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const SectionHeader(title: 'Current workload'),
-                    const SizedBox(height: 12),
-                    Text(
-                        '${snapshot!.active} active job${snapshot!.active == 1 ? '' : 's'} · next 7 days',
-                        style: TextStyle(color: sem.textPrimary)),
-                    const SizedBox(height: 8),
-                    Text('Working hours (MYT)',
-                        style: TextStyle(color: sem.textSecondary)),
-                    const SizedBox(height: 8),
-                    ProviderWorkingHoursSummary(
-                        key: ValueKey(snapshot!.id), slots: snapshot!.slots),
-                  ])));
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SectionHeader(title: 'Current workload'),
+              const SizedBox(height: 12),
+              Text(
+                '${snapshot!.active} active job${snapshot!.active == 1 ? '' : 's'} · next 7 days',
+                style: TextStyle(color: sem.textPrimary),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Working hours (MYT)',
+                style: TextStyle(color: sem.textSecondary),
+              ),
+              const SizedBox(height: 8),
+              ProviderWorkingHoursSummary(
+                key: ValueKey(snapshot!.id),
+                slots: snapshot!.slots,
+              ),
+            ],
+          ),
+        ),
+      );
     // PP4: themed workload color
     final color = provider.workload == 'Low'
         ? AppColors.success
         : provider.workload == 'Medium'
-            ? AppColors.warning
-            : AppColors.error;
+        ? AppColors.warning
+        : AppColors.error;
     final percent = provider.workload == 'Low'
         ? 0.3
         : provider.workload == 'Medium'
-            ? 0.6
-            : 0.9;
+        ? 0.6
+        : 0.9;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -889,13 +1000,13 @@ class ProviderProfileScreen extends StatelessWidget {
             Text(
               provider.hasRankingBreakdown
                   ? '${provider.activeBookingCount} Accepted or In Progress '
-                      'booking${provider.activeBookingCount == 1 ? '' : 's'} '
-                      'overlap the seven-day workload window.'
+                        'booking${provider.activeBookingCount == 1 ? '' : 's'} '
+                        'overlap the seven-day workload window.'
                   : provider.workload == 'Low'
-                      ? 'Plenty of room. Will accept new jobs quickly.'
-                      : provider.workload == 'Medium'
-                          ? 'Some jobs in progress. New jobs may take 1-2 days.'
-                          : 'Heavily booked. Best for non-urgent jobs.',
+                  ? 'Plenty of room. Will accept new jobs quickly.'
+                  : provider.workload == 'Medium'
+                  ? 'Some jobs in progress. New jobs may take 1-2 days.'
+                  : 'Heavily booked. Best for non-urgent jobs.',
               style: TextStyle(
                 fontSize: 12,
                 color: sem.textSecondary,
@@ -912,22 +1023,30 @@ class ProviderProfileScreen extends StatelessWidget {
   Widget _buildContactCard(BuildContext context) {
     if (connected)
       return Card(
-          child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const SectionHeader(title: 'Contact & privacy'),
-                    const SizedBox(height: 12),
-                    _contactRow(Icons.phone, 'Your phone',
-                        snapshot!.contact ?? 'Not provided'),
-                    const Divider(height: 16),
-                    _contactRow(Icons.email, 'Sign-in email', snapshot!.email),
-                    const SizedBox(height: 12),
-                    Text(snapshot!.sharePhone
-                        ? 'Phone shared only with owners of accepted or ongoing bookings.'
-                        : 'Phone hidden from owners.'),
-                  ])));
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SectionHeader(title: 'Contact & privacy'),
+              const SizedBox(height: 12),
+              _contactRow(
+                Icons.phone,
+                'Your phone',
+                snapshot!.contact ?? 'Not provided',
+              ),
+              const Divider(height: 16),
+              _contactRow(Icons.email, 'Sign-in email', snapshot!.email),
+              const SizedBox(height: 12),
+              Text(
+                snapshot!.sharePhone
+                    ? 'Phone shared only with owners of accepted or ongoing bookings.'
+                    : 'Phone hidden from owners.',
+              ),
+            ],
+          ),
+        ),
+      );
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -963,59 +1082,66 @@ class ProviderProfileScreen extends StatelessWidget {
   }
 
   Widget _contactRow(IconData icon, String label, String value) {
-    return Builder(builder: (ctx) {
-      final sem = SemanticColors.of(ctx);
-      return Row(
-        children: [
-          Container(
-            width: 32,
-            height: 32,
-            decoration: BoxDecoration(
-              color: sem.primarySurface,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child:
-                Icon(icon, size: 16, color: Theme.of(ctx).colorScheme.primary),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  style: TextStyle(fontSize: 11, color: sem.textSecondary),
-                ),
-                Text(
-                  value,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w500,
-                    color: sem.textPrimary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          if (!connected)
-            IconButton(
-              icon: Icon(
-                Icons.arrow_forward_ios,
-                size: 12,
-                color: sem.textTertiary,
+    return Builder(
+      builder: (ctx) {
+        final sem = SemanticColors.of(ctx);
+        return Row(
+          children: [
+            Container(
+              width: 32,
+              height: 32,
+              decoration: BoxDecoration(
+                color: sem.primarySurface,
+                borderRadius: BorderRadius.circular(8),
               ),
-              onPressed: () {
-                ScaffoldMessenger.of(ctx).showSnackBar(
-                  SnackBar(
-                    content: Text('Use the contact details in your phone app.'),
-                    behavior: SnackBarBehavior.floating,
-                  ),
-                );
-              },
+              child: Icon(
+                icon,
+                size: 16,
+                color: Theme.of(ctx).colorScheme.primary,
+              ),
             ),
-        ],
-      );
-    });
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    style: TextStyle(fontSize: 11, color: sem.textSecondary),
+                  ),
+                  Text(
+                    value,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                      color: sem.textPrimary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (!connected)
+              IconButton(
+                icon: Icon(
+                  Icons.arrow_forward_ios,
+                  size: 12,
+                  color: sem.textTertiary,
+                ),
+                onPressed: () {
+                  ScaffoldMessenger.of(ctx).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        'Use the contact details in your phone app.',
+                      ),
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                },
+              ),
+          ],
+        );
+      },
+    );
   }
 
   String _serviceLabel(String id) {

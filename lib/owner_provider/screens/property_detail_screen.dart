@@ -323,11 +323,6 @@ class _PropertyDetailScreenState extends State<PropertyDetailScreen> {
                 : property.address,
             style: const TextStyle(color: Colors.white, fontSize: 12),
           ),
-          const SizedBox(height: 3),
-          Text(
-            'Cleaning window: ${property.cleaningWindowStart.format(context)}–${property.cleaningWindowEnd.format(context)}',
-            style: const TextStyle(color: Colors.white70, fontSize: 12),
-          ),
           const SizedBox(height: 16),
           Row(
             children: [

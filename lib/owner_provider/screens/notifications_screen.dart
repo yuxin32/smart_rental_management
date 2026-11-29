@@ -42,8 +42,12 @@ class NotificationItem {
 }
 
 class NotificationsScreen extends StatefulWidget {
-  const NotificationsScreen(
-      {super.key, this.role = 'Owner', this.binding, this.onOpenBooking});
+  const NotificationsScreen({
+    super.key,
+    this.role = 'Owner',
+    this.binding,
+    this.onOpenBooking,
+  });
   final String role; // 'Owner' or 'Provider'
   final NotificationBinding? binding;
   final Future<void> Function(String)? onOpenBooking;
@@ -192,44 +196,50 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   NotificationItem _project(BookingNotification n) {
     final (icon, color, title) = switch (n.status) {
       'Pending' => (
-          Icons.notifications_active,
-          AppColors.statusRequested,
-          widget.role == 'Provider'
-              ? 'New job request'
-              : 'Booking request updated'
-        ),
+        Icons.notifications_active,
+        AppColors.statusRequested,
+        widget.role == 'Provider'
+            ? 'New job request'
+            : 'Booking request updated',
+      ),
       'Accepted' => (
-          Icons.event_available,
-          AppColors.statusAccepted,
-          'Booking accepted'
-        ),
+        Icons.event_available,
+        AppColors.statusAccepted,
+        'Booking accepted',
+      ),
       'In Progress' => (
-          Icons.play_circle,
-          AppColors.statusInProgress,
-          'Cleaning started'
-        ),
+        Icons.play_circle,
+        AppColors.statusInProgress,
+        'Cleaning started',
+      ),
       'Completed' => (
-          Icons.check_circle,
-          AppColors.statusCompleted,
-          'Booking completed'
-        ),
+        Icons.check_circle,
+        AppColors.statusCompleted,
+        'Booking completed',
+      ),
       'Declined' => (
-          Icons.cancel_outlined,
-          AppColors.error,
-          'Booking declined'
-        ),
-      _ => (Icons.cancel, AppColors.error, 'Booking cancelled')
+        Icons.cancel_outlined,
+        AppColors.error,
+        'Booking declined',
+      ),
+      _ => (Icons.cancel, AppColors.error, 'Booking cancelled'),
     };
     return NotificationItem(
-        id: n.id,
-        bookingId: n.bookingId,
-        icon: icon,
-        color: color,
-        title: title,
-        subtitle: '${n.unit}, ${n.building} · ${n.service}',
-        timestamp: n.timestamp,
-        read: n.read,
-        actionable: n.actionable);
+      id: n.id,
+      bookingId: n.bookingId,
+      icon: icon,
+      color: color,
+      title:
+          n.status == 'Declined' &&
+              n.changeReason?.startsWith('Time unavailable') == true
+          ? 'Provider unavailable for this time'
+          : title,
+      subtitle:
+          '${n.unit}, ${n.building} · ${n.service}${n.status == 'Declined' && n.changeReason?.isNotEmpty == true ? '\n${n.changeReason}' : ''}',
+      timestamp: n.timestamp,
+      read: n.read,
+      actionable: n.actionable,
+    );
   }
 
   Future<void> _markAllRead() async {
@@ -237,22 +247,25 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     if (binding != null) {
       final saved = await binding.read(all: true);
       if (mounted && saved)
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text('Current notifications marked as read')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Current notifications marked as read')),
+        );
       return;
     }
     setState(() {
       _items = _items
-          .map((n) => NotificationItem(
-                id: n.id,
-                icon: n.icon,
-                title: n.title,
-                subtitle: n.subtitle,
-                timestamp: n.timestamp,
-                color: n.color,
-                read: true,
-                actionable: n.actionable,
-              ))
+          .map(
+            (n) => NotificationItem(
+              id: n.id,
+              icon: n.icon,
+              title: n.title,
+              subtitle: n.subtitle,
+              timestamp: n.timestamp,
+              color: n.color,
+              read: true,
+              actionable: n.actionable,
+            ),
+          )
           .toList();
     });
     ScaffoldMessenger.of(context).showSnackBar(
@@ -269,7 +282,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       if (_opening ||
           binding.busy ||
           binding.sessionEnded ||
-          widget.onOpenBooking == null) return;
+          widget.onOpenBooking == null)
+        return;
       setState(() => _opening = true);
       try {
         if (!n.read) await binding.read(id: n.id);
@@ -277,9 +291,11 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           await widget.onOpenBooking!(n.bookingId!);
       } catch (_) {
         if (mounted)
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-              content:
-                  Text('Could not open booking. Pull down and try again.')));
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Could not open booking. Pull down and try again.'),
+            ),
+          );
       } finally {
         if (mounted) setState(() => _opening = false);
       }
@@ -317,13 +333,16 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     return binding == null
         ? _buildScreen(context)
         : AnimatedBuilder(
-            animation: binding, builder: (_, __) => _buildScreen(context));
+            animation: binding,
+            builder: (_, __) => _buildScreen(context),
+          );
   }
 
   Widget _buildScreen(BuildContext context) {
     final binding = widget.binding;
     final sem = SemanticColors.of(context);
-    final unreadCount = binding?.snapshot?.unread ??
+    final unreadCount =
+        binding?.snapshot?.unread ??
         (binding == null ? _items.where((n) => !n.read).length : 0);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
@@ -333,7 +352,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           if (unreadCount > 0)
             IconButton(
               tooltip: 'Mark all read',
-              onPressed: binding != null &&
+              onPressed:
+                  binding != null &&
                       (binding.loading || binding.busy || binding.loadingMore)
                   ? null
                   : _markAllRead,
@@ -342,60 +362,62 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           const SizedBox(width: 8),
         ],
         bottom: PreferredSize(
-          preferredSize: Size.fromHeight(48 +
-              (MediaQuery.textScalerOf(context).scale(1) - 1).clamp(0, 2) * 24),
+          preferredSize: Size.fromHeight(
+            48 +
+                (MediaQuery.textScalerOf(context).scale(1) - 1).clamp(0, 2) *
+                    24,
+          ),
           child: Container(
             color: sem.surface,
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    _filterChip(
-                        'all',
-                        'All',
-                        binding?.snapshot?.total ??
-                            (binding == null ? _items.length : 0),
-                        sem),
-                    const SizedBox(width: 8),
-                    _filterChip('unread', 'Unread', unreadCount, sem),
-                    const SizedBox(width: 8),
-                    _filterChip(
-                      'action',
-                      'Needs action',
-                      binding?.snapshot?.actions ??
-                          (binding == null
-                              ? _items.where((n) => n.actionable).length
-                              : 0),
-                      sem,
-                    ),
-                  ],
-                )),
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  _filterChip(
+                    'all',
+                    'All',
+                    binding?.snapshot?.total ??
+                        (binding == null ? _items.length : 0),
+                    sem,
+                  ),
+                  const SizedBox(width: 8),
+                  _filterChip('unread', 'Unread', unreadCount, sem),
+                  const SizedBox(width: 8),
+                  _filterChip(
+                    'action',
+                    'Needs action',
+                    binding?.snapshot?.actions ??
+                        (binding == null
+                            ? _items.where((n) => n.actionable).length
+                            : 0),
+                    sem,
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
       ),
       body: binding != null
           ? _connectedBody(binding, isDark)
           : _filtered.isEmpty
-              ? const EmptyState(
-                  icon: Icons.notifications_none,
-                  title: 'No notifications',
-                  subtitle: 'You are all caught up.',
-                )
-              : ListView.separated(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  itemCount: _filtered.length,
-                  separatorBuilder: (_, __) => Divider(
-                    height: 1,
-                    indent: 64,
-                    color: sem.border,
-                  ),
-                  itemBuilder: (ctx, i) => _NotificationTile(
-                    item: _filtered[i],
-                    isDark: isDark,
-                    onTap: () => _handleTap(_filtered[i]),
-                  ),
-                ),
+          ? const EmptyState(
+              icon: Icons.notifications_none,
+              title: 'No notifications',
+              subtitle: 'You are all caught up.',
+            )
+          : ListView.separated(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              itemCount: _filtered.length,
+              separatorBuilder: (_, __) =>
+                  Divider(height: 1, indent: 64, color: sem.border),
+              itemBuilder: (ctx, i) => _NotificationTile(
+                item: _filtered[i],
+                isDark: isDark,
+                onTap: () => _handleTap(_filtered[i]),
+              ),
+            ),
     );
   }
 
@@ -410,61 +432,77 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                 : 'Could not load notifications',
             subtitle: binding.sessionEnded
                 ? 'Your account session changed.'
-                : 'Pull down to retry.')
+                : 'Pull down to retry.',
+          )
         : binding.snapshot == null && binding.loading
-            ? const Padding(
-                padding: EdgeInsets.all(32),
-                child: Center(child: CircularProgressIndicator()))
-            : EmptyState(
-                icon: Icons.notifications_none,
-                title: 'No notifications',
-                subtitle: binding.filter == NotificationFilter.all
-                    ? 'Booking updates will appear here.'
-                    : binding.filter == NotificationFilter.unread
-                        ? 'No unread notifications.'
-                        : 'No notifications currently need action.');
+        ? const Padding(
+            padding: EdgeInsets.all(32),
+            child: Center(child: CircularProgressIndicator()),
+          )
+        : EmptyState(
+            icon: Icons.notifications_none,
+            title: 'No notifications',
+            subtitle: binding.filter == NotificationFilter.all
+                ? 'Booking updates will appear here.'
+                : binding.filter == NotificationFilter.unread
+                ? 'No unread notifications.'
+                : 'No notifications currently need action.',
+          );
     return RefreshIndicator(
-        onRefresh: binding.refresh,
-        child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            children: [
-              SnapshotRefreshNotice(
-                  refreshing: binding.loading,
-                  failed: binding.refreshError != null,
-                  onRetry: binding.refresh),
-              if (binding.writeError != null)
-                const Padding(
-                    padding: EdgeInsets.all(16),
-                    child: Text(
-                        'Read status not confirmed. Pull down to check.')),
-              if (binding.liveError != null)
-                const Padding(
-                    padding: EdgeInsets.all(16),
-                    child: Text(
-                        'Updates paused. Pull down to refresh.')),
-              if (unavailable || items.isEmpty)
-                state
-              else
-                ...items.map((n) => Column(children: [
-                      _NotificationTile(
-                          item: n, isDark: isDark, onTap: () => _handleTap(n)),
-                      const Divider(height: 1, indent: 64)
-                    ])),
-              if (binding.moreError != null)
-                const Padding(
-                    padding: EdgeInsets.all(12),
-                    child: Text('Could not load older notifications.')),
-              if (binding.snapshot?.next != null)
-                TextButton(
-                    onPressed:
-                        binding.loadingMore || binding.loading || binding.busy
-                            ? null
-                            : binding.loadMore,
-                    child: Text(binding.loadingMore
-                        ? 'Loading older notifications…'
-                        : 'Load older notifications')),
-            ]));
+      onRefresh: binding.refresh,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        children: [
+          SnapshotRefreshNotice(
+            refreshing: binding.loading,
+            failed: binding.refreshError != null,
+            onRetry: binding.refresh,
+          ),
+          if (binding.writeError != null)
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text('Read status not confirmed. Pull down to check.'),
+            ),
+          if (binding.liveError != null)
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text('Updates paused. Pull down to refresh.'),
+            ),
+          if (unavailable || items.isEmpty)
+            state
+          else
+            ...items.map(
+              (n) => Column(
+                children: [
+                  _NotificationTile(
+                    item: n,
+                    isDark: isDark,
+                    onTap: () => _handleTap(n),
+                  ),
+                  const Divider(height: 1, indent: 64),
+                ],
+              ),
+            ),
+          if (binding.moreError != null)
+            const Padding(
+              padding: EdgeInsets.all(12),
+              child: Text('Could not load older notifications.'),
+            ),
+          if (binding.snapshot?.next != null)
+            TextButton(
+              onPressed: binding.loadingMore || binding.loading || binding.busy
+                  ? null
+                  : binding.loadMore,
+              child: Text(
+                binding.loadingMore
+                    ? 'Loading older notifications…'
+                    : 'Load older notifications',
+              ),
+            ),
+        ],
+      ),
+    );
   }
 
   // NS2: themed filter chip
@@ -499,8 +537,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
               decoration: BoxDecoration(
-                color:
-                    active ? Colors.white.withOpacity(0.2) : sem.borderStrong,
+                color: active
+                    ? Colors.white.withOpacity(0.2)
+                    : sem.borderStrong,
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Text(
@@ -533,9 +572,10 @@ class _NotificationTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final preferences = AppProviders.maybeOf(context)?.devicePreferences;
     return AnimatedBuilder(
-        animation: Listenable.merge([if (preferences != null) preferences]),
-        builder: (context, _) =>
-            _contents(context, preferences?.bookingIndicators != false));
+      animation: Listenable.merge([if (preferences != null) preferences]),
+      builder: (context, _) =>
+          _contents(context, preferences?.bookingIndicators != false),
+    );
   }
 
   Widget _contents(BuildContext context, bool enabled) {
@@ -574,8 +614,9 @@ class _NotificationTile extends StatelessWidget {
                           item.title,
                           style: TextStyle(
                             fontSize: 14,
-                            fontWeight:
-                                highlight ? FontWeight.w700 : FontWeight.w500,
+                            fontWeight: highlight
+                                ? FontWeight.w700
+                                : FontWeight.w500,
                             color: sem.textPrimary,
                           ),
                         ),

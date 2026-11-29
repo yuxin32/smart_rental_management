@@ -889,7 +889,8 @@ class _EarningsDetailsSheet extends StatelessWidget {
                   record.settlementAvailable
                       ? 'Calculated from the booked duration. This is not a payment confirmation.'
                       : 'Service amount is the locked booking quote, not today’s provider rate. '
-                          'Fees and payments are not recorded yet; no payout is confirmed.',
+                          'Demo payment results are saved separately in Booking details. '
+                          'No real payment, platform fee or payout is processed.',
                   style: TextStyle(
                     color: sem.textTertiary,
                     fontSize: 11,

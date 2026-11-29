@@ -11,6 +11,7 @@ import '../../features/tenant/presentation/pages/tenant_module_shell.dart';
 import 'app_auth_service.dart';
 import '../config/integrated_backend.dart';
 import '../../owner_provider/main.dart' as cleaning;
+import '../../owner_provider/services/backend/email_confirmation_controller.dart';
 
 class AppAuthGate extends StatefulWidget {
   const AppAuthGate({super.key});
@@ -22,11 +23,18 @@ class AppAuthGate extends StatefulWidget {
 class _AppAuthGateState extends State<AppAuthGate> {
   late Future<AppAuthProfile?> _profile;
   late final StreamSubscription<AuthState> _authSubscription;
+  EmailConfirmationController? _emailConfirmation;
 
   @override
   void initState() {
     super.initState();
     _profile = _resolveProfile();
+    try {
+      _emailConfirmation = IntegratedBackend.instance.emailConfirmation;
+      _emailConfirmation!.addListener(_onEmailConfirmation);
+    } catch (_) {
+      // Auth-gate widget tests may not initialize a connected backend.
+    }
     try {
       _authSubscription = Supabase.instance.client.auth.onAuthStateChange
           .listen((state) {
@@ -46,8 +54,13 @@ class _AppAuthGateState extends State<AppAuthGate> {
 
   @override
   void dispose() {
+    _emailConfirmation?.removeListener(_onEmailConfirmation);
     _authSubscription.cancel();
     super.dispose();
+  }
+
+  void _onEmailConfirmation() {
+    if (mounted) setState(() => _profile = _resolveProfile());
   }
 
   Future<AppAuthProfile?> _resolveProfile() async {
@@ -100,7 +113,8 @@ class _AppAuthGateState extends State<AppAuthGate> {
 
         final profile = snapshot.data;
         if (profile?.accountType == AppAccountType.owner ||
-            profile?.accountType == AppAccountType.provider) {
+            profile?.accountType == AppAccountType.provider ||
+            (profile == null && _emailConfirmation?.hasReturnLink == true)) {
           return cleaning.RentalAppDemo(backend: IntegratedBackend.instance);
         }
         if (profile?.accountType == AppAccountType.admin) {

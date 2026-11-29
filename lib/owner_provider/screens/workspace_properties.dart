@@ -111,11 +111,7 @@ class WorkspaceProperties extends StatelessWidget {
                                       'building_name': input.buildingName,
                                       'address': input.address,
                                       'bedrooms': input.bedrooms,
-                                      'size_sqft': input.sizeSqft,
-                                      'cleaning_window_start':
-                                          input.cleaningWindowStart,
-                                      'cleaning_window_end':
-                                          input.cleaningWindowEnd
+                                      'size_sqft': input.sizeSqft
                                     },
                                     areaId: input.areaId,
                                     pinLink: input.pinLink);

@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'time_slot_steps.dart';
 
 Future<void> advanceRegistration(WidgetTester tester) async {
   final name = find.byKey(const Key('registration-name'));
@@ -16,17 +15,6 @@ Future<void> advanceRegistration(WidgetTester tester) async {
   await tester.ensureVisible(next);
   await tester.tap(next);
   await tester.pumpAndSettle();
-}
-
-Future<void> selectPropertyWindow(WidgetTester tester) async {
-  for (final field in ['window-start', 'window-end']) {
-    final key = find.byKey(ValueKey(field));
-    await tester.ensureVisible(key);
-    await tester
-        .tap(find.descendant(of: key, matching: find.byType(InkWell)).first);
-    await tester.pumpAndSettle();
-    await chooseTimeSlot(tester, field == 'window-start' ? 480 : 1080);
-  }
 }
 
 Future<void> chooseBedrooms(WidgetTester tester, int count) async {

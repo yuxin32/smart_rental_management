@@ -26,9 +26,12 @@ class FilterResult {
 
 class FilterSheet extends StatefulWidget {
   const FilterSheet(
-      {super.key, required this.initial, required this.properties});
+      {super.key, required this.initial, required this.properties,
+      this.propertyEnabled = true, this.propertyHint});
   final FilterResult initial;
   final List<String> properties; // distinct property names
+  final bool propertyEnabled;
+  final String? propertyHint;
 
   @override
   State<FilterSheet> createState() => _FilterSheetState();
@@ -44,7 +47,16 @@ class _FilterSheetState extends State<FilterSheet> {
     super.initState();
     _status = widget.initial.statusFilter;
     _sort = widget.initial.sortMode;
-    _property = widget.initial.propertyFilter;
+    _property = widget.properties.contains(widget.initial.propertyFilter)
+        ? widget.initial.propertyFilter : null;
+  }
+
+  @override
+  void didUpdateWidget(covariant FilterSheet oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_property != null && !widget.properties.contains(_property)) {
+      _property = null;
+    }
   }
 
   @override
@@ -151,6 +163,8 @@ class _FilterSheetState extends State<FilterSheet> {
                 value: _property,
                 isExpanded: true,
                 decoration: InputDecoration(
+                  helperText: widget.propertyHint,
+                  helperMaxLines: 3,
                   filled: true,
                   fillColor: sem.surfaceAlt,
                   contentPadding:
@@ -171,7 +185,8 @@ class _FilterSheetState extends State<FilterSheet> {
                       value: p,
                       child: Text(p, overflow: TextOverflow.ellipsis))),
                 ],
-                onChanged: (v) => setState(() => _property = v),
+                onChanged: widget.propertyEnabled
+                    ? (v) => setState(() => _property = v) : null,
               ),
               const SizedBox(height: 24),
               Row(

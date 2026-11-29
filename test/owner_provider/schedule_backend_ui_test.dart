@@ -165,7 +165,7 @@ void main() {
         (tester) async {
       SharedPreferences.setMockInitialValues({
         'coachmark_seen_owner_home_v1': true,
-        'coachmark_seen_provider_inbox_v1': true,
+        'coachmark_seen_provider_inbox_v2': true,
       });
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;

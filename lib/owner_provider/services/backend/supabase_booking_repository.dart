@@ -43,19 +43,19 @@ enum OwnerBookingGroup {
   followUp;
 
   String get label => switch (this) {
-        pending => 'Pending',
-        active => 'Ongoing',
-        completed => 'Completed',
-        upcoming => 'Upcoming',
-        followUp => 'Bookings to follow',
-      };
+    pending => 'Pending',
+    active => 'Ongoing',
+    completed => 'Completed',
+    upcoming => 'Upcoming',
+    followUp => 'Bookings to follow',
+  };
   List<String> get statuses => switch (this) {
-        pending => const ['Pending'],
-        active => const ['Accepted', 'In Progress'],
-        completed => const ['Completed'],
-        upcoming => const ['Accepted', 'In Progress'],
-        followUp => const ['Pending', 'Accepted', 'In Progress'],
-      };
+    pending => const ['Pending'],
+    active => const ['Accepted', 'In Progress'],
+    completed => const ['Completed'],
+    upcoming => const ['Accepted', 'In Progress'],
+    followUp => const ['Pending', 'Accepted', 'In Progress'],
+  };
 }
 
 class BookingRequestRejected implements Exception {
@@ -73,8 +73,9 @@ abstract final class BookingRequestToken {
     final bytes = List<int>.generate(16, (_) => random.nextInt(256));
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    final hex =
-        bytes.map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();
+    final hex = bytes
+        .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
+        .join();
     return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-'
         '${hex.substring(12, 16)}-${hex.substring(16, 20)}-'
         '${hex.substring(20)}';
@@ -94,36 +95,41 @@ class SupabaseBookingRepository {
   final SupabaseClient client;
   final SessionSnapshotCache? snapshots;
 
-  Future<dynamic> _writeRpc(String name,
-          {required Map<String, dynamic> params}) =>
-      snapshots == null
-          ? client.rpc(name, params: params)
-          : snapshots!
-              .write(() async => await client.rpc(name, params: params));
+  Future<dynamic> _writeRpc(
+    String name, {
+    required Map<String, dynamic> params,
+  }) => snapshots == null
+      ? client.rpc(name, params: params)
+      : snapshots!.write(() async => await client.rpc(name, params: params));
 
   Future<CursorPage<Map<String, dynamic>>> _snapshotPage(
-      String key,
-      PageCursor? cursor,
-      Future<CursorPage<Map<String, dynamic>>> Function() read) async {
+    String key,
+    PageCursor? cursor,
+    Future<CursorPage<Map<String, dynamic>>> Function() read,
+  ) async {
     final lease = snapshots?.lease();
     try {
       final value = await read();
       if (lease != null && !snapshots!.valid(lease)) {
         throw StateError(
-            'Data changed during refresh. Retry to verify latest bookings.');
+          'Data changed during refresh. Retry to verify latest bookings.',
+        );
       }
       if (cursor == null && lease != null) {
         // Deep copy rows: presentation/realtime must not mutate the stored head.
         final json = jsonEncode(value.items);
         final rows = List<Map<String, dynamic>>.from(jsonDecode(json) as List);
         snapshots!.put(
-            key,
-            CursorPage<Map<String, dynamic>>(
-                items: List.unmodifiable(
-                    rows.map((r) => Map<String, dynamic>.unmodifiable(r))),
-                next: value.next),
-            lease: lease,
-            bytes: utf8.encode(json).length + 256);
+          key,
+          CursorPage<Map<String, dynamic>>(
+            items: List.unmodifiable(
+              rows.map((r) => Map<String, dynamic>.unmodifiable(r)),
+            ),
+            next: value.next,
+          ),
+          lease: lease,
+          bytes: utf8.encode(json).length + 256,
+        );
       }
       return value;
     } catch (e) {
@@ -152,21 +158,25 @@ class SupabaseBookingRepository {
   Future<Map<String, dynamic>?> readCard(String id) async {
     final rows = List<Map<String, dynamic>>.from(
       await client.rpc(
-        'booking_cards_by_ids',
-        params: {
-          'p_ids': [id],
-        },
-      ) as List,
+            'booking_cards_by_ids',
+            params: {
+              'p_ids': [id],
+            },
+          )
+          as List,
     );
     return rows.isEmpty ? null : rows.single;
   }
 
   /// Apply status and ordering at the database, before taking a page. A status
   /// total must never navigate to a filter of only the dashboard's first page.
-  Future<CursorPage<Map<String, dynamic>>> ownerPage(OwnerBookingGroup group,
-      {PageCursor? before}) async {
+  Future<CursorPage<Map<String, dynamic>>> ownerPage(
+    OwnerBookingGroup group, {
+    PageCursor? before,
+  }) async {
     final actor = _userId;
-    final ascending = group == OwnerBookingGroup.followUp ||
+    final ascending =
+        group == OwnerBookingGroup.followUp ||
         group == OwnerBookingGroup.upcoming;
     final time = ascending ? 'requested_start_at' : 'created_at';
     var query = client
@@ -176,56 +186,70 @@ class SupabaseBookingRepository {
         .inFilter('current_status', group.statuses);
     if (before != null) {
       if (!RegExp(r'^[a-f0-9-]{36}$').hasMatch(before.id) ||
-          !RegExp(r'^\d{4}-\d{2}-\d{2}T[0-9:.]+(?:Z|[+-]\d{2}:\d{2})$')
-              .hasMatch(before.timestamp) ||
+          !RegExp(
+            r'^\d{4}-\d{2}-\d{2}T[0-9:.]+(?:Z|[+-]\d{2}:\d{2})$',
+          ).hasMatch(before.timestamp) ||
           DateTime.tryParse(before.timestamp) == null)
         throw ArgumentError('Invalid booking cursor');
       final op = ascending ? 'gt' : 'lt';
       query = query.or(
-          '$time.$op.${before.timestamp},and($time.eq.${before.timestamp},booking_id.$op.${before.id})');
+        '$time.$op.${before.timestamp},and($time.eq.${before.timestamp},booking_id.$op.${before.id})',
+      );
     }
-    final candidates = List<Map<String, dynamic>>.from(await query
-        .order(time, ascending: ascending)
-        .order('booking_id', ascending: ascending)
-        .limit(21));
+    final candidates = List<Map<String, dynamic>>.from(
+      await query
+          .order(time, ascending: ascending)
+          .order('booking_id', ascending: ascending)
+          .limit(21),
+    );
     if (_userId != actor) throw StateError('Session changed');
     final page = candidates.take(20).toList();
     if (page.isEmpty) return const CursorPage(items: []);
     final ids = page.map((r) => r['booking_id'] as String).toSet();
-    final cards = List<Map<String, dynamic>>.from(await client
-        .rpc('booking_cards_by_ids', params: {'p_ids': ids.toList()}));
+    final cards = List<Map<String, dynamic>>.from(
+      await client.rpc('booking_cards_by_ids', params: {'p_ids': ids.toList()}),
+    );
     if (_userId != actor) throw StateError('Session changed');
-    if (cards
-        .any((r) => r['owner_id'] != actor || !ids.contains(r['booking_id']))) {
+    if (cards.any(
+      (r) => r['owner_id'] != actor || !ids.contains(r['booking_id']),
+    )) {
       throw const FormatException('Wrong owner booking');
     }
     return CursorPage(
-        items: cards
-            .where((r) => group.statuses.contains(r['current_status']))
-            .toList(),
-        next: candidates.length > 20
-            ? PageCursor(
-                page.last[time] as String, page.last['booking_id'] as String)
-            : null);
+      items: cards
+          .where((r) => group.statuses.contains(r['current_status']))
+          .toList(),
+      next: candidates.length > 20
+          ? PageCursor(
+              page.last[time] as String,
+              page.last['booking_id'] as String,
+            )
+          : null,
+    );
   }
 
-  CursorFeed<Map<String, dynamic>> openOwnerFeed(OwnerBookingGroup group,
-      {bool active = false}) {
+  CursorFeed<Map<String, dynamic>> openOwnerFeed(
+    OwnerBookingGroup group, {
+    bool active = false,
+  }) {
     final actor = _userId;
     final key = 'owner-bookings:${group.name}';
-    final ascending = group == OwnerBookingGroup.followUp ||
+    final ascending =
+        group == OwnerBookingGroup.followUp ||
         group == OwnerBookingGroup.upcoming;
     final time = ascending ? 'requested_start_at' : 'created_at';
     return CursorFeed(
       active: active,
       ownerUserId: actor,
       currentUserId: () => client.auth.currentUser?.id,
-      sessionChanges:
-          client.auth.onAuthStateChange.map((s) => s.session?.user.id),
+      sessionChanges: client.auth.onAuthStateChange.map(
+        (s) => s.session?.user.id,
+      ),
       preserveOnRefresh: snapshots != null,
       onSnapshotRejected: snapshots?.clear,
-      initialPage:
-          snapshots?.peek<CursorPage<Map<String, dynamic>>>(key)?.value,
+      initialPage: snapshots
+          ?.peek<CursorPage<Map<String, dynamic>>>(key)
+          ?.value,
       recheckUnloadedUpdates: true,
       loadPage: (cursor) =>
           _snapshotPage(key, cursor, () => ownerPage(group, before: cursor)),
@@ -241,11 +265,13 @@ class SupabaseBookingRepository {
             ? row
             : null;
       },
-      watchChanges: () => pagedRowChanges(client,
-          table: 'booking',
-          idColumn: 'booking_id',
-          filterColumn: 'owner_id',
-          filterValue: actor),
+      watchChanges: () => pagedRowChanges(
+        client,
+        table: 'booking',
+        idColumn: 'booking_id',
+        filterColumn: 'owner_id',
+        filterValue: actor,
+      ),
     );
   }
 
@@ -263,13 +289,16 @@ class SupabaseBookingRepository {
         !endUtc.isAfter(startUtc) ||
         endUtc.difference(startUtc) > const Duration(days: 42)) {
       throw ArgumentError(
-          'Schedule requests require a UTC interval of at most 42 days.');
+        'Schedule requests require a UTC interval of at most 42 days.',
+      );
     }
     if (before != null &&
-        (!RegExp(r'^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$')
-                .hasMatch(before.id) ||
-            !RegExp(r'^\d{4}-\d{2}-\d{2}T[0-9:.]+(?:Z|[+-]\d{2}:\d{2})$')
-                .hasMatch(before.timestamp) ||
+        (!RegExp(
+              r'^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$',
+            ).hasMatch(before.id) ||
+            !RegExp(
+              r'^\d{4}-\d{2}-\d{2}T[0-9:.]+(?:Z|[+-]\d{2}:\d{2})$',
+            ).hasMatch(before.timestamp) ||
             DateTime.tryParse(before.timestamp) == null)) {
       throw ArgumentError('Invalid calendar cursor.');
     }
@@ -278,41 +307,60 @@ class SupabaseBookingRepository {
         .select('booking_id,created_at')
         .lt('requested_start_at', endUtc.toIso8601String())
         .gt('requested_end_at', startUtc.toIso8601String())
-        .inFilter('current_status',
-            ['Pending', 'Accepted', 'In Progress', 'Completed']);
+        .inFilter('current_status', [
+          'Pending',
+          'Accepted',
+          'In Progress',
+          'Completed',
+        ]);
     if (before != null) {
       query = query.or(
-          'created_at.lt.${before.timestamp},and(created_at.eq.${before.timestamp},booking_id.lt.${before.id})');
+        'created_at.lt.${before.timestamp},and(created_at.eq.${before.timestamp},booking_id.lt.${before.id})',
+      );
     }
-    final candidates = List<Map<String, dynamic>>.from(await query
-        .order('created_at', ascending: false)
-        .order('booking_id', ascending: false)
-        .limit(21));
+    final candidates = List<Map<String, dynamic>>.from(
+      await query
+          .order('created_at', ascending: false)
+          .order('booking_id', ascending: false)
+          .limit(21),
+    );
     if (_userId != userId) throw StateError('Session changed.');
     final visible = candidates.take(20).toList();
     if (visible.isEmpty) return const CursorPage(items: []);
     final ids = visible.map((row) => row['booking_id'] as String).toSet();
-    final cards = List<Map<String, dynamic>>.from(await client
-        .rpc('booking_cards_by_ids', params: {'p_ids': ids.toList()}));
+    final cards = List<Map<String, dynamic>>.from(
+      await client.rpc('booking_cards_by_ids', params: {'p_ids': ids.toList()}),
+    );
     if (_userId != userId) throw StateError('Session changed.');
-    if (cards.any((row) =>
-        !ids.contains(row['booking_id']) ||
-        (row['owner_id'] != userId && row['provider_id'] != userId))) {
+    if (cards.any(
+      (row) =>
+          !ids.contains(row['booking_id']) ||
+          (row['owner_id'] != userId && row['provider_id'] != userId),
+    )) {
       throw const FormatException('Unexpected calendar card identity.');
     }
     return CursorPage(
       items: cards.where((row) => _inSchedule(row, startUtc, endUtc)).toList(),
       next: candidates.length > 20
-          ? PageCursor(visible.last['created_at'] as String,
-              visible.last['booking_id'] as String)
+          ? PageCursor(
+              visible.last['created_at'] as String,
+              visible.last['booking_id'] as String,
+            )
           : null,
     );
   }
 
   static bool _inSchedule(
-          Map<String, dynamic> row, DateTime start, DateTime end) =>
-      const {'Pending', 'Accepted', 'In Progress', 'Completed'}
-          .contains(row['current_status']) &&
+    Map<String, dynamic> row,
+    DateTime start,
+    DateTime end,
+  ) =>
+      const {
+        'Pending',
+        'Accepted',
+        'In Progress',
+        'Completed',
+      }.contains(row['current_status']) &&
       DateTime.parse(row['requested_start_at'] as String).isBefore(end) &&
       DateTime.parse(row['requested_end_at'] as String).isAfter(start);
 
@@ -328,19 +376,21 @@ class SupabaseBookingRepository {
     return CursorFeed(
       preserveOnRefresh: snapshots != null,
       onSnapshotRejected: snapshots?.clear,
-      initialPage:
-          snapshots?.peek<CursorPage<Map<String, dynamic>>>(key)?.value,
+      initialPage: snapshots
+          ?.peek<CursorPage<Map<String, dynamic>>>(key)
+          ?.value,
       recheckUnloadedUpdates: true,
       active: active,
       ownerUserId: userId,
       currentUserId: () => client.auth.currentUser?.id,
-      sessionChanges:
-          client.auth.onAuthStateChange.map((state) => state.session?.user.id),
+      sessionChanges: client.auth.onAuthStateChange.map(
+        (state) => state.session?.user.id,
+      ),
       loadPage: (cursor) => _snapshotPage(
-          key,
-          cursor,
-          () =>
-              schedulePage(startUtc: startUtc, endUtc: endUtc, before: cursor)),
+        key,
+        cursor,
+        () => schedulePage(startUtc: startUtc, endUtc: endUtc, before: cursor),
+      ),
       idOf: (row) => row['booking_id'] as String,
       compare: (a, b) => compareRows(a, b, 'created_at', 'booking_id'),
       readOne: (id) async {
@@ -349,11 +399,13 @@ class SupabaseBookingRepository {
           throw StateError('Session changed.');
         return row != null && _inSchedule(row, startUtc, endUtc) ? row : null;
       },
-      watchChanges: () => pagedRowChanges(client,
-          table: 'booking',
-          idColumn: 'booking_id',
-          filterColumn: provider ? 'provider_id' : 'owner_id',
-          filterValue: userId),
+      watchChanges: () => pagedRowChanges(
+        client,
+        table: 'booking',
+        idColumn: 'booking_id',
+        filterColumn: provider ? 'provider_id' : 'owner_id',
+        filterValue: userId,
+      ),
     );
   }
 
@@ -367,13 +419,15 @@ class SupabaseBookingRepository {
     return CursorFeed(
       preserveOnRefresh: snapshots != null,
       onSnapshotRejected: snapshots?.clear,
-      initialPage:
-          snapshots?.peek<CursorPage<Map<String, dynamic>>>(key)?.value,
+      initialPage: snapshots
+          ?.peek<CursorPage<Map<String, dynamic>>>(key)
+          ?.value,
       active: active,
       ownerUserId: ownerId,
       currentUserId: () => client.auth.currentUser?.id,
-      sessionChanges:
-          client.auth.onAuthStateChange.map((state) => state.session?.user.id),
+      sessionChanges: client.auth.onAuthStateChange.map(
+        (state) => state.session?.user.id,
+      ),
       loadPage: (cursor) =>
           _snapshotPage(key, cursor, () => page(before: cursor)),
       idOf: (row) => row['booking_id'] as String,
@@ -396,8 +450,9 @@ class SupabaseBookingRepository {
     String time,
     String id,
   ) {
-    final byTime = DateTime.parse(b[time] as String)
-        .compareTo(DateTime.parse(a[time] as String));
+    final byTime = DateTime.parse(
+      b[time] as String,
+    ).compareTo(DateTime.parse(a[time] as String));
     return byTime != 0 ? byTime : (b[id] as String).compareTo(a[id] as String);
   }
 
@@ -473,6 +528,17 @@ class SupabaseBookingRepository {
     );
   }
 
+  Future<String> declinePending(String bookingId, String reason) async {
+    if (reason.trim().length < 3 || reason.trim().length > 300) {
+      throw ArgumentError('Choose a decline reason of 3 to 300 characters.');
+    }
+    final result = await _writeRpc(
+      'decline_pending_booking',
+      params: {'p_booking_id': bookingId, 'p_reason': reason.trim()},
+    );
+    return Map<String, dynamic>.from(result as Map)['status'] as String;
+  }
+
   /// Accepted must never be requested here; it has a separate recheck RPC.
   Future<String> transition(
     String bookingId,
@@ -503,11 +569,14 @@ class SupabaseBookingRepository {
   }
 
   Future<void> completeCleaning(String bookingId, String comments) async {
-    await _writeRpc('complete_cleaning_booking', params: {
-      'p_booking_id': bookingId,
-      'p_confirmed': true,
-      'p_comments': comments.trim(),
-    });
+    await _writeRpc(
+      'complete_cleaning_booking',
+      params: {
+        'p_booking_id': bookingId,
+        'p_confirmed': true,
+        'p_comments': comments.trim(),
+      },
+    );
   }
 
   Future<AcceptanceOutcome> revisePending({
@@ -538,19 +607,18 @@ class SupabaseBookingRepository {
   Future<CursorPage<Map<String, dynamic>>> historyPage(
     String bookingId,
     PageCursor? before,
-  ) async =>
-      CursorPage.decode(
-        await client.rpc(
-          'page_booking_history',
-          params: {
-            'p_booking_id': bookingId,
-            'p_limit': 20,
-            'p_before_at': before?.timestamp,
-            'p_before_id': before?.id,
-          },
-        ),
-        (row) => row,
-      );
+  ) async => CursorPage.decode(
+    await client.rpc(
+      'page_booking_history',
+      params: {
+        'p_booking_id': bookingId,
+        'p_limit': 20,
+        'p_before_at': before?.timestamp,
+        'p_before_id': before?.id,
+      },
+    ),
+    (row) => row,
+  );
 
   CursorFeed<Map<String, dynamic>> openHistory(
     String bookingId, {
@@ -561,8 +629,9 @@ class SupabaseBookingRepository {
       active: active,
       ownerUserId: ownerId,
       currentUserId: () => client.auth.currentUser?.id,
-      sessionChanges:
-          client.auth.onAuthStateChange.map((state) => state.session?.user.id),
+      sessionChanges: client.auth.onAuthStateChange.map(
+        (state) => state.session?.user.id,
+      ),
       loadPage: (cursor) => historyPage(bookingId, cursor),
       idOf: (row) => row['status_history_id'] as String,
       compare: (a, b) => compareRows(a, b, 'changed_at', 'status_history_id'),

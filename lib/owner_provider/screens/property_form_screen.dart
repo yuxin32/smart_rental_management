@@ -4,7 +4,6 @@ import '../widgets/building_name_field.dart';
 import '../models/demo_data.dart';
 import '../services/property_store.dart';
 import '../widgets/bedroom_count_field.dart';
-import '../widgets/time_slot_picker.dart';
 
 class PropertyFormScreen extends StatefulWidget {
   const PropertyFormScreen({
@@ -29,8 +28,6 @@ class _PropertyFormScreenState extends State<PropertyFormScreen> {
   late final TextEditingController _address;
   late final TextEditingController _bedrooms;
   late final TextEditingController _sizeSqft;
-  late TimeOfDay _windowStart;
-  late TimeOfDay _windowEnd;
   String? _error;
 
   @override
@@ -44,10 +41,6 @@ class _PropertyFormScreenState extends State<PropertyFormScreen> {
         text: initial == null ? '' : '${initial.bedrooms}');
     _sizeSqft = TextEditingController(
         text: initial == null ? '' : '${initial.sizeSqft}');
-    _windowStart =
-        initial?.cleaningWindowStart ?? const TimeOfDay(hour: 8, minute: 0);
-    _windowEnd =
-        initial?.cleaningWindowEnd ?? const TimeOfDay(hour: 18, minute: 0);
   }
 
   @override
@@ -58,29 +51,6 @@ class _PropertyFormScreenState extends State<PropertyFormScreen> {
     _bedrooms.dispose();
     _sizeSqft.dispose();
     super.dispose();
-  }
-
-  Future<void> _pickWindow({required bool start}) async {
-    final picked = await showTimeSlotPicker(
-      context: context,
-      initialTime: start ? _windowStart : _windowEnd,
-      title: start ? 'Cleaning window starts' : 'Cleaning window ends',
-      firstMinute: start ? 0 : timeOfDayMinutes(_windowStart) + 1,
-      lastMinute: start ? 1438 : 1439,
-    );
-    if (picked == null || !mounted) return;
-    setState(() {
-      if (start) {
-        _windowStart = picked;
-        if (timeOfDayMinutes(_windowEnd) <= timeOfDayMinutes(picked)) {
-          final end = (timeOfDayMinutes(picked) + 30).clamp(0, 1439);
-          _windowEnd = TimeOfDay(hour: end ~/ 60, minute: end % 60);
-        }
-      } else {
-        _windowEnd = picked;
-      }
-      _error = null;
-    });
   }
 
   void _save() {
@@ -95,8 +65,6 @@ class _PropertyFormScreenState extends State<PropertyFormScreen> {
         address: _address.text,
         bedrooms: bedrooms,
         sizeSqft: size,
-        cleaningWindowStart: _windowStart,
-        cleaningWindowEnd: _windowEnd,
       );
     } else {
       result = widget.store.update(
@@ -106,8 +74,6 @@ class _PropertyFormScreenState extends State<PropertyFormScreen> {
           address: _address.text.trim(),
           bedrooms: bedrooms,
           sizeSqft: size,
-          cleaningWindowStart: _windowStart,
-          cleaningWindowEnd: _windowEnd,
         ),
         bookings: widget.bookings,
       );
@@ -189,35 +155,6 @@ class _PropertyFormScreenState extends State<PropertyFormScreen> {
                 validator: (value) => (int.tryParse(value ?? '') ?? 0) > 0
                     ? null
                     : 'Enter a positive size'),
-            const SizedBox(height: 4),
-            const Text(
-              'Permissible cleaning window',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Booking eligibility and alternative windows must stay inside this interval.',
-            ),
-            const SizedBox(height: 12),
-            Row(children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () => _pickWindow(start: true),
-                  icon: const Icon(Icons.schedule),
-                  label: Text(
-                      'From ${timeSlotLabel(timeOfDayMinutes(_windowStart))}'),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () => _pickWindow(start: false),
-                  icon: const Icon(Icons.schedule),
-                  label:
-                      Text('To ${timeSlotLabel(timeOfDayMinutes(_windowEnd))}'),
-                ),
-              ),
-            ]),
             if (_error != null) ...[
               const SizedBox(height: 12),
               Text(_error!,

@@ -108,7 +108,7 @@ void main() {
             expect(tester.takeException(), isNull);
           } else {
             expect(find.text('Online'), findsNothing);
-            expect(find.text('Pending review'), findsOneWidget);
+            expect(find.text('Awaiting approval'), findsOneWidget);
             expect(find.text('128'), findsNothing);
             expect(find.text('96%'), findsNothing);
             await tester.scrollUntilVisible(find.text('Contact & privacy'), 200,
@@ -195,7 +195,7 @@ void main() {
     expect(
         find.text(
             'This profile changed elsewhere. Reload the saved profile before editing again.'),
-        findsOneWidget);
+        findsNWidgets(2)); // Persistent notice and immediate save feedback.
     expect(
         tester
             .widget<FilledButton>(
@@ -254,7 +254,7 @@ void main() {
     expect(calls, 1);
     expect(find.text('Network draft'), findsWidgets);
     expect(find.textContaining('private transport detail'), findsNothing);
-    expect(find.text('Check saved profile'), findsOneWidget);
+    expect(find.text('Check saved profile'), findsNWidgets(2));
     expect(
         tester
             .widget<FilledButton>(

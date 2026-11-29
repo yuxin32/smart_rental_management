@@ -11,7 +11,8 @@
 //   7. Bonus: Privacy toggle for phone visibility to owners
 
 import 'dart:io';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart'
+    show kIsWeb, Uint8List, compute, setEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -23,6 +24,11 @@ import '../utils/haptics.dart';
 import '../widgets/time_slot_picker.dart';
 import '../widgets/service_location_fields.dart';
 import '../widgets/provider_working_hours_summary.dart';
+import '../widgets/provider_profile_availability_editor.dart';
+import '../widgets/provider_photo_avatar.dart';
+import '../widgets/service_origin_address_field.dart';
+import '../services/backend/provider_avatar_repository.dart';
+import '../features/availability/domain/provider_setup.dart';
 import '../services/backend/service_location.dart';
 import 'provider_profile_screen.dart';
 import '../services/backend/provider_profile_snapshot.dart';
@@ -31,23 +37,29 @@ import '../services/backend/safe_diagnostics.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 
 class ProviderEditProfileScreen extends StatefulWidget {
-  const ProviderEditProfileScreen(
-      {super.key,
-      required this.provider,
-      this.snapshot,
-      this.onSaveConnected,
-      this.onReloadConnected,
-      this.canEditConnected,
-      this.loadServiceAreas,
-      this.onManageAvailability});
+  const ProviderEditProfileScreen({
+    super.key,
+    required this.provider,
+    this.snapshot,
+    this.onSaveConnected,
+    this.onReloadConnected,
+    this.canEditConnected,
+    this.loadServiceAreas,
+    this.pickAvatar,
+    this.onManageAvailability,
+  });
   final DemoProvider provider;
   final ProviderProfileSnapshot? snapshot;
   final Future<ProviderProfileSnapshot> Function(
-      ProviderProfileDraft, ProviderProfileSnapshot)? onSaveConnected;
+    ProviderProfileDraft,
+    ProviderProfileSnapshot,
+  )?
+  onSaveConnected;
   final Future<ProviderProfileSnapshot> Function()? onReloadConnected;
   final bool Function()? canEditConnected;
   final Future<void> Function()? onManageAvailability;
   final Future<List<ServiceAreaOption>> Function()? loadServiceAreas;
+  final Future<XFile?> Function()? pickAvatar;
 
   @override
   State<ProviderEditProfileScreen> createState() =>
@@ -71,6 +83,10 @@ class _ProviderEditProfileScreenState extends State<ProviderEditProfileScreen> {
   late int _avatarColorIndex;
   late bool _showPhoneToOwners;
   XFile? _avatarImage;
+  Uint8List? _avatarBytes;
+  bool _removeSavedPhoto = false, _preparingAvatar = false;
+  Map<int, List<ProviderWorkingRange>> _weeklyChanges = {};
+  Set<String> _unavailableDates = {};
   bool _saving = false;
   bool _appearanceExpanded = false;
   ProviderProfileSnapshot? _server;
@@ -108,19 +124,22 @@ class _ProviderEditProfileScreenState extends State<ProviderEditProfileScreen> {
     _initial = widget.provider;
     final p = widget.provider;
     _server = widget.snapshot;
+    _unavailableDates = Set.of(_server?.unavailableDates ?? {});
     _nameCtrl = TextEditingController(text: p.name);
     _phoneCtrl = TextEditingController(text: p.phone);
     _emailCtrl = TextEditingController(text: p.email);
     _bioCtrl = TextEditingController(text: p.bio);
     _rateCtrl = TextEditingController(
-        text: _connected
-            ? _rateText(_server!.hourly)
-            : p.hourlyRate.toStringAsFixed(0));
+      text: _connected
+          ? _rateText(_server!.hourly)
+          : p.hourlyRate.toStringAsFixed(0),
+    );
     _dailyCtrl = TextEditingController(text: _rateText(_server?.daily));
     _areaCtrl = TextEditingController(text: _server?.area ?? '');
     _originCtrl = TextEditingController(text: _server?.origin ?? '');
     _coverageAreas = Set<String>.from(
-        (_server?.row['location'] as Map?)?['area_ids'] as List? ?? []);
+      (_server?.row['location'] as Map?)?['area_ids'] as List? ?? [],
+    );
     _originPin.text =
         (_server?.row['location'] as Map?)?['pin_link'] as String? ?? '';
     _originCtrl.addListener(() {
@@ -129,8 +148,9 @@ class _ProviderEditProfileScreenState extends State<ProviderEditProfileScreen> {
     });
     _workStart = p.workingHoursStart;
     _workEnd = p.workingHoursEnd;
-    _services =
-        _connected ? _server!.selected.toList() : List.of(p.serviceTypes);
+    _services = _connected
+        ? _server!.selected.toList()
+        : List.of(p.serviceTypes);
     _avatarColorIndex = p.avatarColorIndex;
     _showPhoneToOwners = p.showPhoneToOwners;
     for (final controller in [
@@ -168,14 +188,21 @@ class _ProviderEditProfileScreenState extends State<ProviderEditProfileScreen> {
 
   // Dirty-state detection ---------------------------------------------------
   bool get _isDirty {
+    if (_weeklyChanges.isNotEmpty ||
+        !setEquals(_unavailableDates, _server?.unavailableDates ?? {}) ||
+        _avatarBytes != null ||
+        (_removeSavedPhoto && _server?.avatarPath != null))
+      return true;
     if (_connected) {
       final original = Set<String>.from(
-          (_server?.row['location'] as Map?)?['area_ids'] as List? ?? []);
+        (_server?.row['location'] as Map?)?['area_ids'] as List? ?? [],
+      );
       if (_coverageAreas.length != original.length ||
           !_coverageAreas.containsAll(original) ||
           _originPin.text.trim() !=
               ((_server?.row['location'] as Map?)?['pin_link'] as String? ??
-                  '')) return true;
+                  ''))
+        return true;
     }
     if (_nameCtrl.text.trim() != _initial.name) return true;
     if (_phoneCtrl.text.trim() != _initial.phone) return true;
@@ -189,17 +216,19 @@ class _ProviderEditProfileScreenState extends State<ProviderEditProfileScreen> {
     }
     if (_workStart != _initial.workingHoursStart) return true;
     if (_workEnd != _initial.workingHoursEnd) return true;
-    final initialServices =
-        _connected ? _server!.selected.toList() : _initial.serviceTypes;
+    final initialServices = _connected
+        ? _server!.selected.toList()
+        : _initial.serviceTypes;
     if (_services.length != initialServices.length ||
-        !_services
-            .asMap()
-            .entries
-            .every((e) => initialServices.contains(e.value))) return true;
+        !_services.asMap().entries.every(
+          (e) => initialServices.contains(e.value),
+        ))
+      return true;
     if (_connected &&
         (_dailyCtrl.text.trim() != _rateText(_server!.daily) ||
             _areaCtrl.text.trim() != _server!.area ||
-            _originCtrl.text.trim() != _server!.origin)) return true;
+            _originCtrl.text.trim() != _server!.origin))
+      return true;
     if (_avatarColorIndex != _initial.avatarColorIndex) return true;
     if (_showPhoneToOwners != _initial.showPhoneToOwners) return true;
     return false;
@@ -268,31 +297,56 @@ class _ProviderEditProfileScreenState extends State<ProviderEditProfileScreen> {
 
   // Actions -----------------------------------------------------------------
   Future<void> _pickAvatar() async {
+    if (_preparingAvatar || _saving || _needsReload) return;
     Haptics.light();
+    setState(() => _preparingAvatar = true);
     try {
       final picker = ImagePicker();
-      final image = await picker.pickImage(
-        source: ImageSource.gallery,
-        maxWidth: 512,
-        maxHeight: 512,
-        imageQuality: 85,
-      );
+      final image =
+          await (widget.pickAvatar?.call() ??
+              picker.pickImage(source: ImageSource.gallery));
       if (image == null) return;
+      if (_connected) {
+        if (await image.length() > 5 * 1024 * 1024)
+          throw const FormatException('Choose a photo up to 5 MB.');
+        final bytes = await compute(
+          prepareProviderAvatar,
+          await image.readAsBytes(),
+        );
+        if (!mounted) return;
+        setState(() {
+          _avatarBytes = bytes;
+          _removeSavedPhoto = false;
+        });
+        return;
+      }
+      if (!mounted) return;
       setState(() => _avatarImage = image);
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-              content: Text('Could not pick image: $e'),
-              behavior: SnackBarBehavior.floating),
+            content: Text(
+              e is FormatException
+                  ? e.message
+                  : 'Could not open this photo. Choose another JPG, PNG or WebP image.',
+            ),
+            behavior: SnackBarBehavior.floating,
+          ),
         );
       }
+    } finally {
+      if (mounted) setState(() => _preparingAvatar = false);
     }
   }
 
   void _clearAvatarImage() {
     Haptics.light();
-    setState(() => _avatarImage = null);
+    setState(() {
+      _avatarImage = null;
+      _avatarBytes = null;
+      _removeSavedPhoto = true;
+    });
   }
 
   Future<void> _pickTime({required bool isStart}) async {
@@ -315,10 +369,7 @@ class _ProviderEditProfileScreenState extends State<ProviderEditProfileScreen> {
           // Preserve the existing minimum two-hour working-slot rule.
           final end =
               timeOfDayMinutes(picked) + AvailabilitySlot.minimumMinutes;
-          _workEnd = TimeOfDay(
-            hour: end ~/ 60,
-            minute: end % 60,
-          );
+          _workEnd = TimeOfDay(hour: end ~/ 60, minute: end % 60);
         }
       } else {
         if (!_isEndAfterStart(customEnd: picked)) {
@@ -350,9 +401,7 @@ class _ProviderEditProfileScreenState extends State<ProviderEditProfileScreen> {
       builder: (ctx) => AlertDialog(
         scrollable: true,
         title: const Text('Discard changes?'),
-        content: const Text(
-          'You have unsaved changes. Leave anyway?',
-        ),
+        content: const Text('You have unsaved changes. Leave anyway?'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
@@ -360,7 +409,8 @@ class _ProviderEditProfileScreenState extends State<ProviderEditProfileScreen> {
           ),
           FilledButton(
             style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xFFEF4444)),
+              backgroundColor: const Color(0xFFEF4444),
+            ),
             onPressed: () => Navigator.of(ctx).pop(true),
             child: const Text('Discard'),
           ),
@@ -459,7 +509,8 @@ class _ProviderEditProfileScreenState extends State<ProviderEditProfileScreen> {
             onPressed: () {
               Navigator.of(context).push(
                 MaterialPageRoute(
-                    builder: (_) => ProviderProfileScreen(provider: updated)),
+                  builder: (_) => ProviderProfileScreen(provider: updated),
+                ),
               );
             },
           ),
@@ -469,38 +520,84 @@ class _ProviderEditProfileScreenState extends State<ProviderEditProfileScreen> {
     });
   }
 
+  void _showSaveFeedback({bool checkSaved = false}) {
+    if (!mounted || _saveError == null) return;
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(_saveError!),
+        duration: const Duration(seconds: 7),
+        action: checkSaved
+            ? SnackBarAction(
+                label: 'Check saved profile',
+                onPressed: _reloadConnected,
+              )
+            : null,
+      ),
+    );
+  }
+
   Future<void> _saveConnected() async {
-    if (_saving || _needsReload || widget.canEditConnected?.call() != true)
+    if (_saving ||
+        _preparingAvatar ||
+        _needsReload ||
+        widget.canEditConnected?.call() != true)
       return;
     if (widget.loadServiceAreas != null &&
         (_coverageAreas.isEmpty || _coverageOptions.isEmpty)) {
-      setState(() => _saveError = 'Select at least one service coverage area.');
+      setState(
+        () => _saveError = _coverageOptions.isEmpty
+            ? 'Service areas have not loaded. Retry in Service coverage.'
+            : 'Select at least one service coverage area.',
+      );
+      _showSaveFeedback();
       return;
     }
-    if (!_formKey.currentState!.validate() || _services.isEmpty) {
-      setState(() => _saveError =
-          'Check the highlighted fields and select at least one service.');
+    final invalidFields = _formKey.currentState!.validateGranularly();
+    if (invalidFields.isNotEmpty || _services.isEmpty) {
+      setState(
+        () => _saveError =
+            'Check the highlighted fields and select at least one service.',
+      );
+      _showSaveFeedback();
+      if (invalidFields.isNotEmpty) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && invalidFields.first.mounted) {
+            Scrollable.ensureVisible(
+              invalidFields.first.context,
+              duration: const Duration(milliseconds: 250),
+              alignment: 0.15,
+            );
+          }
+        });
+      }
       return;
     }
     final draft = ProviderProfileDraft(
-        name: _nameCtrl.text,
-        bio: _bioCtrl.text,
-        phone: _phoneCtrl.text,
-        area: widget.loadServiceAreas == null
-            ? _areaCtrl.text
-            : _coverageOptions
+      name: _nameCtrl.text,
+      bio: _bioCtrl.text,
+      phone: _phoneCtrl.text,
+      area: widget.loadServiceAreas == null
+          ? _areaCtrl.text
+          : _coverageOptions
                 .where((a) => _coverageAreas.contains(a.id))
                 .take(2)
                 .map((a) => a.name)
                 .join(' / '),
-        origin: _originCtrl.text,
-        hourly: double.tryParse(_rateCtrl.text),
-        daily: double.tryParse(_dailyCtrl.text),
-        avatar: _avatarColorIndex,
-        sharePhone: _showPhoneToOwners,
-        services: _services.toSet(),
-        coverageAreaIds: _coverageAreas,
-        originPinLink: _originPin.text);
+      origin: _originCtrl.text,
+      hourly: double.tryParse(_rateCtrl.text),
+      daily: double.tryParse(_dailyCtrl.text),
+      avatar: _avatarColorIndex,
+      sharePhone: _showPhoneToOwners,
+      services: _services.toSet(),
+      coverageAreaIds: _coverageAreas,
+      originPinLink: _originPin.text,
+      weeklyChanges: _weeklyChanges,
+      unavailableDates: _unavailableDates,
+      avatarBytes: _avatarBytes,
+      removeAvatar: _removeSavedPhoto,
+    );
     setState(() {
       _saving = true;
       _saveError = null;
@@ -511,7 +608,8 @@ class _ProviderEditProfileScreenState extends State<ProviderEditProfileScreen> {
       // Clear dirty state only after the database acknowledged the transaction.
       _allowPop = true;
       ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Profile saved to your account')));
+        const SnackBar(content: Text('Profile saved to your account')),
+      );
       setState(() => _saving = false);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) Navigator.of(context).pop(true);
@@ -521,15 +619,25 @@ class _ProviderEditProfileScreenState extends State<ProviderEditProfileScreen> {
       if (!mounted || widget.canEditConnected?.call() != true) return;
       final code = error is PostgrestException ? error.code : null;
       setState(() {
-        _needsReload = code != '22023' && code != '23514' && code != '22P02';
-        _saveError = code == '40001'
+        _needsReload =
+            error is! ProviderAvatarUploadException &&
+            code != '22023' &&
+            code != '23514' &&
+            code != '22P02';
+        if (error is ProviderAvatarUploadException) {
+          _saveError =
+              'Photo upload failed. Your photo is still selected. Retry Save changes.';
+          return;
+        }
+        _saveError = code == '40001' || code == 'PT409'
             ? 'This profile changed elsewhere. Reload the saved profile before editing again.'
             : code == '23514'
-                ? 'A confirmed booking still needs one of your services. Keep that service until the booking is resolved.'
-                : code == '22023' || code == '22P02'
-                    ? 'Check your name, phone, rates and selected services.'
-                    : ConnectedFailureMessage.forWrite(error, item: 'profile');
+            ? 'A confirmed booking still needs these services or working hours. Keep its time available and check unavailable dates.'
+            : code == '22023' || code == '22P02'
+            ? 'Check your name, phone, rates and selected services.'
+            : ConnectedFailureMessage.forWrite(error, item: 'profile');
       });
+      _showSaveFeedback(checkSaved: _needsReload);
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -547,19 +655,26 @@ class _ProviderEditProfileScreenState extends State<ProviderEditProfileScreen> {
       // Refresh only read-only slots; never silently rebase a dirty draft over
       // capability/contact/rate changes made through the availability route.
       setState(() {
-        _server = ProviderProfileSnapshot.parse(
-            {...old.row, 'weekly_slots': latest.row['weekly_slots']}, old.id);
+        _server = ProviderProfileSnapshot.parse({
+          ...old.row,
+          'weekly_slots': latest.row['weekly_slots'],
+        }, old.id);
         if (old.revision != latest.revision || old.contact != latest.contact) {
           _needsReload = true;
           _saveError =
               'Your services or profile changed. Check the saved profile before continuing.';
         }
       });
+      if (_needsReload) _showSaveFeedback(checkSaved: true);
     } catch (error) {
       SafeDiagnostics.app.record(SafeOperation.providerSetupLoad, error);
-      if (mounted)
-        setState(() => _saveError =
-            'Could not refresh availability. Reload to check the saved working slots.');
+      if (mounted) {
+        setState(
+          () => _saveError =
+              'Could not refresh availability. Reload to check the saved working slots.',
+        );
+        _showSaveFeedback(checkSaved: true);
+      }
     }
   }
 
@@ -571,6 +686,10 @@ class _ProviderEditProfileScreenState extends State<ProviderEditProfileScreen> {
       final value = await widget.onReloadConnected!();
       if (!mounted || widget.canEditConnected?.call() != true) return;
       _server = value;
+      _weeklyChanges = {};
+      _unavailableDates = Set.of(value.unavailableDates);
+      _avatarBytes = null;
+      _removeSavedPhoto = false;
       _initial = value.presentation;
       _nameCtrl.text = value.name;
       _phoneCtrl.text = value.contact ?? '';
@@ -581,7 +700,8 @@ class _ProviderEditProfileScreenState extends State<ProviderEditProfileScreen> {
       _areaCtrl.text = value.area;
       _originCtrl.text = value.origin;
       _coverageAreas = Set<String>.from(
-          (value.row['location'] as Map?)?['area_ids'] as List? ?? []);
+        (value.row['location'] as Map?)?['area_ids'] as List? ?? [],
+      );
       _originPin.text =
           (value.row['location'] as Map?)?['pin_link'] as String? ?? '';
       _services = value.selected.toList();
@@ -593,9 +713,13 @@ class _ProviderEditProfileScreenState extends State<ProviderEditProfileScreen> {
       });
     } catch (error) {
       SafeDiagnostics.app.record(SafeOperation.providerSetupLoad, error);
-      if (mounted)
-        setState(() => _saveError =
-            'Could not check your saved profile. Keep this page open and retry.');
+      if (mounted) {
+        setState(
+          () => _saveError =
+              'Could not check your saved profile. Keep this page open and retry.',
+        );
+        _showSaveFeedback(checkSaved: true);
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -630,16 +754,18 @@ class _ProviderEditProfileScreenState extends State<ProviderEditProfileScreen> {
           actions: [
             if (_connected)
               IconButton(
-                  onPressed: _saving ? null : _reloadConnected,
-                  tooltip: 'Reload saved profile',
-                  icon: const Icon(Icons.refresh)),
+                onPressed: _saving ? null : _reloadConnected,
+                tooltip: 'Reload saved profile',
+                icon: const Icon(Icons.refresh),
+              ),
             if (_saving)
               const Padding(
                 padding: EdgeInsets.symmetric(horizontal: 16),
                 child: SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2)),
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
               ),
           ],
         ),
@@ -648,135 +774,148 @@ class _ProviderEditProfileScreenState extends State<ProviderEditProfileScreen> {
           autovalidateMode: AutovalidateMode.onUserInteraction,
           child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-            child: Column(children: [
-              if (_saveError != null) ...[
-                Semantics(
+            child: Column(
+              children: [
+                if (_saveError != null) ...[
+                  Semantics(
                     liveRegion: true,
-                    child: Text(_saveError!,
-                        style: TextStyle(color: sem.textPrimary))),
-                if (_needsReload)
-                  TextButton(
+                    child: Text(
+                      _saveError!,
+                      style: TextStyle(color: sem.textPrimary),
+                    ),
+                  ),
+                  if (_needsReload)
+                    TextButton(
                       onPressed: _saving ? null : _reloadConnected,
-                      child: const Text('Check saved profile')),
-                const SizedBox(height: 12),
-              ],
-              AbsorbPointer(
+                      child: const Text('Check saved profile'),
+                    ),
+                  const SizedBox(height: 12),
+                ],
+                AbsorbPointer(
                   absorbing: _saving,
                   child: _connected
                       ? _buildConnectedForm(sem)
-                      : Column(children: [
-                          _buildProfileIntro(sem),
-                          const SizedBox(height: 20),
-                          _sectionCard(
-                            sem: sem,
-                            title: 'About you',
-                            subtitle:
-                                'What property owners see on your profile',
-                            icon: Icons.person_outline,
-                            children: [
-                              _buildAvatarSection(sem),
-                              const SizedBox(height: 20),
-                              _validatedField(
-                                label: 'Display name',
-                                controller: _nameCtrl,
-                                hint: 'e.g. Aina Cleaning Services',
-                                icon: Icons.person_outline,
-                                sem: sem,
-                                validator: _validateName,
-                                maxLength: 60,
-                                inputFormatters: [
-                                  LengthLimitingTextInputFormatter(60)
-                                ],
-                              ),
-                              const SizedBox(height: 12),
-                              _bioField(sem),
-                            ],
-                          ),
-                          const SizedBox(height: 16),
-                          _sectionCard(
-                            sem: sem,
-                            title: 'Services & rate',
-                            subtitle: _connected
-                                ? 'Your services and booking rates'
-                                : 'Choose what you offer and set your hourly rate',
-                            icon: Icons.cleaning_services_outlined,
-                            children: [
-                              _buildServicesChips(sem),
-                              const SizedBox(height: 16),
-                              _validatedField(
-                                label: 'Hourly rate',
-                                controller: _rateCtrl,
-                                hint: '80',
-                                icon: Icons.payments_outlined,
-                                sem: sem,
-                                validator: _validateRate,
-                                keyboardType: _connected
-                                    ? const TextInputType.numberWithOptions(
-                                        decimal: true)
-                                    : TextInputType.number,
-                                suffix: 'RM/hr',
-                                inputFormatters: _connected
-                                    ? null
-                                    : [
-                                        FilteringTextInputFormatter.digitsOnly,
-                                        LengthLimitingTextInputFormatter(4),
-                                      ],
-                              ),
-                              const SizedBox(height: 6),
-                              _hint('Select at least one service.', sem),
-                              if (_connected) ...[
-                                const SizedBox(height: 14),
+                      : Column(
+                          children: [
+                            _buildProfileIntro(sem),
+                            const SizedBox(height: 20),
+                            _sectionCard(
+                              sem: sem,
+                              title: 'About you',
+                              subtitle:
+                                  'What property owners see on your profile',
+                              icon: Icons.person_outline,
+                              children: [
+                                _buildAvatarSection(sem),
+                                const SizedBox(height: 20),
                                 _validatedField(
+                                  label: 'Display name',
+                                  controller: _nameCtrl,
+                                  hint: 'e.g. Aina Cleaning Services',
+                                  icon: Icons.person_outline,
+                                  sem: sem,
+                                  validator: _validateName,
+                                  maxLength: 60,
+                                  inputFormatters: [
+                                    LengthLimitingTextInputFormatter(60),
+                                  ],
+                                ),
+                                const SizedBox(height: 12),
+                                _bioField(sem),
+                              ],
+                            ),
+                            const SizedBox(height: 16),
+                            _sectionCard(
+                              sem: sem,
+                              title: 'Services & rate',
+                              subtitle: _connected
+                                  ? 'Your services and booking rates'
+                                  : 'Choose what you offer and set your hourly rate',
+                              icon: Icons.cleaning_services_outlined,
+                              children: [
+                                _buildServicesChips(sem),
+                                const SizedBox(height: 16),
+                                _validatedField(
+                                  label: 'Hourly rate',
+                                  controller: _rateCtrl,
+                                  hint: '80',
+                                  icon: Icons.payments_outlined,
+                                  sem: sem,
+                                  validator: _validateRate,
+                                  keyboardType: _connected
+                                      ? const TextInputType.numberWithOptions(
+                                          decimal: true,
+                                        )
+                                      : TextInputType.number,
+                                  suffix: 'RM/hr',
+                                  inputFormatters: _connected
+                                      ? null
+                                      : [
+                                          FilteringTextInputFormatter
+                                              .digitsOnly,
+                                          LengthLimitingTextInputFormatter(4),
+                                        ],
+                                ),
+                                const SizedBox(height: 6),
+                                _hint('Select at least one service.', sem),
+                                if (_connected) ...[
+                                  const SizedBox(height: 14),
+                                  _validatedField(
                                     label: '8-hour daily rate',
                                     controller: _dailyCtrl,
                                     hint: 'e.g. 480.00',
                                     icon: Icons.payments_outlined,
                                     sem: sem,
                                     validator: (v) => _validateConnectedRate(
-                                        (v ?? '').trim(),
-                                        _rateCtrl.text.trim()),
+                                      (v ?? '').trim(),
+                                      _rateCtrl.text.trim(),
+                                    ),
                                     keyboardType:
                                         const TextInputType.numberWithOptions(
-                                            decimal: true),
-                                    suffix: 'RM / 8 hours'),
-                                const SizedBox(height: 8),
-                                _hint(
+                                          decimal: true,
+                                        ),
+                                    suffix: 'RM / 8 hours',
+                                  ),
+                                  const SizedBox(height: 8),
+                                  _hint(
                                     'At least one rate is required. The daily rate applies only to an 8-hour booking. Existing booking quotes do not change.',
-                                    sem),
-                                const SizedBox(height: 14),
-                                if (widget.loadServiceAreas == null)
-                                  _validatedField(
+                                    sem,
+                                  ),
+                                  const SizedBox(height: 14),
+                                  if (widget.loadServiceAreas == null)
+                                    _validatedField(
                                       label: 'Service area',
                                       controller: _areaCtrl,
                                       hint: 'e.g. Setapak, Kuala Lumpur',
                                       icon: Icons.location_on_outlined,
                                       sem: sem,
-                                      validator: (v) => (v ?? '')
-                                                  .trim()
-                                                  .isEmpty ||
+                                      validator: (v) =>
+                                          (v ?? '').trim().isEmpty ||
                                               (v ?? '').trim().length > 200
                                           ? 'Enter a service area (max 200 characters)'
-                                          : null),
-                                const SizedBox(height: 14),
-                                _validatedField(
+                                          : null,
+                                    ),
+                                  const SizedBox(height: 14),
+                                  _validatedField(
                                     label: 'Private starting address',
                                     controller: _originCtrl,
                                     hint: 'e.g. 12 Jalan Example, Kuala Lumpur',
                                     icon: Icons.lock_outline,
                                     sem: sem,
-                                    validator: (v) => (v ?? '')
-                                                .trim()
-                                                .isEmpty ||
+                                    validator: (v) =>
+                                        (v ?? '').trim().isEmpty ||
                                             (v ?? '').trim().length > 500
                                         ? 'Enter your starting address (max 500 characters)'
-                                        : null),
-                                const SizedBox(height: 6),
-                                _hint(
+                                        : null,
+                                  ),
+                                  const SizedBox(height: 6),
+                                  _hint(
                                     'Private: not exposed in the provider directory.',
-                                    sem),
-                                if (widget.loadServiceAreas != null) ...[
-                                  const SizedBox(height: 16),
-                                  ServiceLocationFields(
+                                    sem,
+                                  ),
+                                  if (widget.loadServiceAreas != null) ...[
+                                    const SizedBox(height: 16),
+                                    ServiceLocationFields(
                                       loadAreas: () async {
                                         final areas =
                                             await widget.loadServiceAreas!();
@@ -786,116 +925,134 @@ class _ProviderEditProfileScreenState extends State<ProviderEditProfileScreen> {
                                       multiple: true,
                                       selected: _coverageAreas,
                                       onChanged: (areas) => setState(
-                                          () => _coverageAreas = areas),
+                                        () => _coverageAreas = areas,
+                                      ),
                                       pinController: _originPin,
-                                      enabled: !_saving && !_needsReload),
+                                      enabled: !_saving && !_needsReload,
+                                    ),
+                                  ],
                                 ],
                               ],
-                            ],
-                          ),
-                          const SizedBox(height: 16),
-                          _sectionCard(
-                            sem: sem,
-                            title: 'Working hours',
-                            subtitle: 'Your default start and end time',
-                            icon: Icons.schedule_outlined,
-                            children: [
-                              if (_connected) ...[
-                                Text(_server!.weeklySummary,
+                            ),
+                            const SizedBox(height: 16),
+                            _sectionCard(
+                              sem: sem,
+                              title: 'Working hours',
+                              subtitle: 'Your default start and end time',
+                              icon: Icons.schedule_outlined,
+                              children: [
+                                if (_connected) ...[
+                                  Text(
+                                    _server!.weeklySummary,
                                     style: TextStyle(
-                                        color: sem.textPrimary, height: 1.5)),
-                                const SizedBox(height: 10),
-                                OutlinedButton.icon(
+                                      color: sem.textPrimary,
+                                      height: 1.5,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 10),
+                                  OutlinedButton.icon(
                                     onPressed: _manageConnectedAvailability,
                                     icon: const Icon(Icons.schedule),
                                     label: const Text(
-                                        'Manage weekly availability')),
-                                _hint(
+                                      'Manage weekly availability',
+                                    ),
+                                  ),
+                                  _hint(
                                     'Times are in Malaysia time (MYT). Saving your profile does not replace working slots.',
-                                    sem),
-                              ] else ...[
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: _buildTimePicker(
+                                    sem,
+                                  ),
+                                ] else ...[
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: _buildTimePicker(
                                           'Start',
                                           _workStart,
                                           () => _pickTime(isStart: true),
-                                          sem),
-                                    ),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: _buildTimePicker('End', _workEnd,
-                                          () => _pickTime(isStart: false), sem),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 10),
-                                _hint(
-                                  'Changing these hours replaces the slots on each active weekday. Use My schedule for different slots or unavailable dates.',
-                                  sem,
-                                ),
+                                          sem,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: _buildTimePicker(
+                                          'End',
+                                          _workEnd,
+                                          () => _pickTime(isStart: false),
+                                          sem,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 10),
+                                  _hint(
+                                    'Changing these hours replaces the slots on each active weekday. Use My schedule for different slots or unavailable dates.',
+                                    sem,
+                                  ),
+                                ],
                               ],
-                            ],
-                          ),
-                          const SizedBox(height: 16),
-                          _sectionCard(
-                            sem: sem,
-                            title: 'Contact & privacy',
-                            subtitle: 'Keep your contact details up to date',
-                            icon: Icons.contact_phone_outlined,
-                            children: [
-                              _validatedField(
-                                label: 'Phone',
-                                controller: _phoneCtrl,
-                                hint: '+60 12 345 6789',
-                                icon: Icons.phone_outlined,
-                                sem: sem,
-                                validator: _validatePhone,
-                                keyboardType: TextInputType.phone,
-                              ),
-                              const SizedBox(height: 8),
-                              _hint('Example: +60 12-345 6789', sem),
-                              const SizedBox(height: 12),
-                              _validatedField(
-                                label: 'Email',
-                                controller: _emailCtrl,
-                                hint: 'name@example.com',
-                                icon: Icons.email_outlined,
-                                sem: sem,
-                                validator: _validateEmail,
-                                keyboardType: TextInputType.emailAddress,
-                                readOnly: _connected,
-                              ),
-                              if (_connected) ...[
-                                const SizedBox(height: 6),
-                                _hint(
+                            ),
+                            const SizedBox(height: 16),
+                            _sectionCard(
+                              sem: sem,
+                              title: 'Contact & privacy',
+                              subtitle: 'Keep your contact details up to date',
+                              icon: Icons.contact_phone_outlined,
+                              children: [
+                                _validatedField(
+                                  label: 'Phone',
+                                  controller: _phoneCtrl,
+                                  hint: '+60 12 345 6789',
+                                  icon: Icons.phone_outlined,
+                                  sem: sem,
+                                  validator: _validatePhone,
+                                  keyboardType: TextInputType.phone,
+                                ),
+                                const SizedBox(height: 8),
+                                _hint('Example: +60 12-345 6789', sem),
+                                const SizedBox(height: 12),
+                                _validatedField(
+                                  label: 'Email',
+                                  controller: _emailCtrl,
+                                  hint: 'name@example.com',
+                                  icon: Icons.email_outlined,
+                                  sem: sem,
+                                  validator: _validateEmail,
+                                  keyboardType: TextInputType.emailAddress,
+                                  readOnly: _connected,
+                                ),
+                                if (_connected) ...[
+                                  const SizedBox(height: 6),
+                                  _hint(
                                     'This is your sign-in email. Changing it requires a separate verified email-change flow.',
-                                    sem)
+                                    sem,
+                                  ),
+                                ],
+                                const SizedBox(height: 16),
+                                _buildPrivacyToggle(sem),
                               ],
-                              const SizedBox(height: 16),
-                              _buildPrivacyToggle(sem),
-                            ],
-                          ),
-                          const SizedBox(height: 16),
-                          _buildVerificationCard(sem),
-                        ])),
-            ]),
+                            ),
+                            const SizedBox(height: 16),
+                            _buildVerificationCard(sem),
+                          ],
+                        ),
+                ),
+              ],
+            ),
           ),
         ),
         bottomNavigationBar: SafeArea(
           child: Container(
             decoration: BoxDecoration(
               color: sem.surface,
-              border: Border(
-                top: BorderSide(color: sem.border, width: 1),
-              ),
+              border: Border(top: BorderSide(color: sem.border, width: 1)),
             ),
             padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
             child: SizedBox(
               height: 56,
               child: FilledButton.icon(
-                onPressed: _saving ||
+                onPressed:
+                    _saving ||
+                        _preparingAvatar ||
                         _needsReload ||
                         !_isDirty ||
                         (_connected && widget.canEditConnected?.call() != true)
@@ -906,14 +1063,17 @@ class _ProviderEditProfileScreenState extends State<ProviderEditProfileScreen> {
                         width: 18,
                         height: 18,
                         child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Theme.of(context).colorScheme.onPrimary),
+                          strokeWidth: 2,
+                          color: Theme.of(context).colorScheme.onPrimary,
+                        ),
                       )
                     : const Icon(Icons.check),
                 label: Text(
                   _saving ? 'Saving...' : 'Save changes',
                   style: const TextStyle(
-                      fontSize: 15, fontWeight: FontWeight.w600),
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
                 style: FilledButton.styleFrom(
                   backgroundColor: Theme.of(context).colorScheme.primary,
@@ -921,7 +1081,8 @@ class _ProviderEditProfileScreenState extends State<ProviderEditProfileScreen> {
                   disabledBackgroundColor: sem.surfaceAlt,
                   disabledForegroundColor: sem.textTertiary,
                   shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12)),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                 ),
               ),
             ),
@@ -931,217 +1092,289 @@ class _ProviderEditProfileScreenState extends State<ProviderEditProfileScreen> {
     );
   }
 
-  Widget _buildConnectedForm(SemanticColors sem) => Column(children: [
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-              color: sem.primarySurface,
-              border: Border.all(color: sem.primaryBorder),
-              borderRadius: BorderRadius.circular(14)),
-          child:
-              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              CircleAvatar(
-                  radius: 22,
-                  backgroundColor: _avatarColors[_avatarColorIndex],
-                  child: Text(
-                      _nameCtrl.text.trim().isEmpty
-                          ? '?'
-                          : _nameCtrl.text.trim()[0].toUpperCase(),
-                      style: const TextStyle(
-                          color: Colors.white, fontWeight: FontWeight.w700))),
-              const SizedBox(width: 12),
-              Expanded(
+  Widget _buildConnectedForm(SemanticColors sem) => Column(
+    children: [
+      Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: sem.primarySurface,
+          border: Border.all(color: sem.primaryBorder),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                ProviderPhotoAvatar(
+                  name: _nameCtrl.text,
+                  colourIndex: _avatarColorIndex,
+                  bytes: _avatarBytes,
+                  url: _removeSavedPhoto ? null : _server!.avatarUrl,
+                  size: 48,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
                   child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                    Text('Avatar colour',
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Profile photo',
                         style: TextStyle(
-                            color: sem.textPrimary,
-                            fontWeight: FontWeight.w600)),
-                    Text(_server!.approvalLabel,
-                        style:
-                            TextStyle(color: sem.textSecondary, fontSize: 12)),
-                  ])),
-              TextButton(
-                  onPressed: () => setState(
-                      () => _appearanceExpanded = !_appearanceExpanded),
-                  child: Text(_appearanceExpanded ? 'Done' : 'Change')),
-            ]),
+                          color: sem.textPrimary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Text(
+                        _server!.approvalLabel,
+                        style: TextStyle(
+                          color: sem.textSecondary,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                OutlinedButton(
+                  onPressed: _preparingAvatar || _needsReload || _saving
+                      ? null
+                      : _pickAvatar,
+                  child: Wrap(
+                    spacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    alignment: WrapAlignment.center,
+                    children: [
+                      const Icon(Icons.add_photo_alternate_outlined, size: 18),
+                      Text(
+                        _preparingAvatar
+                            ? 'Preparing photo…'
+                            : _avatarBytes != null ||
+                                  (!_removeSavedPhoto &&
+                                      _server!.avatarPath != null)
+                            ? 'Change photo'
+                            : 'Choose photo',
+                      ),
+                    ],
+                  ),
+                ),
+                if (_avatarBytes != null ||
+                    (!_removeSavedPhoto && _server!.avatarPath != null))
+                  TextButton(
+                    onPressed: _preparingAvatar || _saving
+                        ? null
+                        : _clearAvatarImage,
+                    child: const Text('Remove photo'),
+                  ),
+                TextButton(
+                  onPressed: _preparingAvatar || _saving
+                      ? null
+                      : () => setState(
+                          () => _appearanceExpanded = !_appearanceExpanded,
+                        ),
+                  child: Text(_appearanceExpanded ? 'Done' : 'Colours'),
+                ),
+              ],
+            ),
+            _hint(
+              'Photo or business logo · JPG, PNG or WebP · Up to 5 MB',
+              sem,
+            ),
             if (_appearanceExpanded) ...[
               const SizedBox(height: 12),
-              _buildColorPicker()
+              _buildColorPicker(),
+              _hint('Colour is used when no photo is selected.', sem),
             ],
-          ]),
+          ],
         ),
-        const SizedBox(height: 16),
-        _sectionCard(
-            sem: sem,
-            title: 'About you',
-            subtitle: '',
+      ),
+      const SizedBox(height: 16),
+      _sectionCard(
+        sem: sem,
+        title: 'About you',
+        subtitle: '',
+        icon: Icons.person_outline,
+        children: [
+          _validatedField(
+            label: 'Display name',
+            controller: _nameCtrl,
+            hint: 'e.g. Aina Cleaning Services',
             icon: Icons.person_outline,
-            children: [
-              _validatedField(
-                  label: 'Display name',
-                  controller: _nameCtrl,
-                  hint: 'e.g. Aina Cleaning Services',
-                  icon: Icons.person_outline,
-                  sem: sem,
-                  validator: _validateName,
-                  maxLength: 60,
-                  inputFormatters: [LengthLimitingTextInputFormatter(60)]),
-              const SizedBox(height: 14),
-              _bioField(sem),
-            ]),
-        const SizedBox(height: 16),
-        _sectionCard(
             sem: sem,
-            title: 'Services & rates',
-            subtitle: '',
-            icon: Icons.cleaning_services_outlined,
-            children: [
-              _hint('Select the services you offer.', sem),
-              const SizedBox(height: 8),
-              _buildServicesChips(sem),
-              const SizedBox(height: 16),
-              _validatedField(
-                  label: 'Hourly rate',
-                  controller: _rateCtrl,
-                  hint: '80.00',
-                  icon: Icons.payments_outlined,
-                  sem: sem,
-                  validator: _validateRate,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  suffix: '/ hour'),
-              const SizedBox(height: 14),
-              _validatedField(
-                  label: '8-hour daily rate',
-                  controller: _dailyCtrl,
-                  hint: '480.00',
-                  icon: Icons.payments_outlined,
-                  sem: sem,
-                  validator: (v) => _validateConnectedRate(
-                      (v ?? '').trim(), _rateCtrl.text.trim()),
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  suffix: '/ 8 hours'),
-              const SizedBox(height: 10),
-              _hint('Offer an hourly rate, a daily rate, or both.', sem),
-              const SizedBox(height: 4),
-              _hint('Existing booking quotes stay the same.', sem),
-            ]),
-        const SizedBox(height: 16),
-        _sectionCard(
+            validator: _validateName,
+            maxLength: 60,
+            inputFormatters: [LengthLimitingTextInputFormatter(60)],
+          ),
+          const SizedBox(height: 14),
+          _bioField(sem),
+        ],
+      ),
+      const SizedBox(height: 16),
+      _sectionCard(
+        sem: sem,
+        title: 'Services & rates',
+        subtitle: '',
+        icon: Icons.cleaning_services_outlined,
+        children: [
+          _hint('Select the services you offer.', sem),
+          const SizedBox(height: 8),
+          _buildServicesChips(sem),
+          const SizedBox(height: 16),
+          _validatedField(
+            label: 'Hourly rate',
+            controller: _rateCtrl,
+            hint: '80.00',
+            icon: Icons.payments_outlined,
             sem: sem,
-            title: 'Service coverage',
-            subtitle: '',
-            icon: Icons.location_on_outlined,
-            children: [
-              if (widget.loadServiceAreas == null) ...[
-                _validatedField(
-                    label: 'Service area',
-                    controller: _areaCtrl,
-                    hint: 'e.g. Setapak, Kuala Lumpur',
-                    icon: Icons.location_on_outlined,
-                    sem: sem,
-                    validator: (v) => (v ?? '').trim().isEmpty ||
-                            (v ?? '').trim().length > 200
-                        ? 'Enter a service area (max 200 characters)'
-                        : null),
-                const SizedBox(height: 14),
-                _buildStartingAddressField(sem),
-              ] else
-                ServiceLocationFields(
-                  loadAreas: () async {
-                    final areas = await widget.loadServiceAreas!();
-                    _coverageOptions = areas;
-                    return areas;
-                  },
-                  multiple: true,
-                  compact: true,
-                  selected: _coverageAreas,
-                  onChanged: (areas) => setState(() => _coverageAreas = areas),
-                  pinController: _originPin,
-                  enabled: !_saving && !_needsReload,
-                  beforePin: _buildStartingAddressField(sem),
-                ),
-            ]),
-        const SizedBox(height: 16),
-        _sectionCard(
-            sem: sem,
-            title: 'Working hours',
-            subtitle: 'Malaysia time (MYT)',
-            icon: Icons.schedule_outlined,
-            children: [
-              ProviderWorkingHoursSummary(
-                  key: ValueKey(_server!.id), slots: _server!.slots),
-              const SizedBox(height: 12),
-              SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                      onPressed: _manageConnectedAvailability,
-                      icon: const Icon(Icons.schedule, size: 18),
-                      label: const Text('Manage availability'))),
-            ]),
-        const SizedBox(height: 16),
-        _sectionCard(
-            sem: sem,
-            title: 'Contact & privacy',
-            subtitle: '',
-            icon: Icons.contact_phone_outlined,
-            children: [
-              _validatedField(
-                  label: 'Phone',
-                  controller: _phoneCtrl,
-                  hint: '+60 12-345 6789',
-                  icon: Icons.phone_outlined,
-                  sem: sem,
-                  validator: _validatePhone,
-                  keyboardType: TextInputType.phone),
-              const SizedBox(height: 6),
-              _hint(
-                  _showPhoneToOwners
-                      ? 'Required when phone sharing is on.'
-                      : 'Optional while phone sharing is off.',
-                  sem),
-              const SizedBox(height: 14),
-              _validatedField(
-                  label: 'Email',
-                  controller: _emailCtrl,
-                  hint: 'name@example.com',
-                  icon: Icons.email_outlined,
-                  sem: sem,
-                  validator: _validateEmail,
-                  keyboardType: TextInputType.emailAddress,
-                  readOnly: true),
-              const SizedBox(height: 6),
-              _hint('Sign-in email · read only', sem),
-              const SizedBox(height: 16),
-              _buildPrivacyToggle(sem),
-            ]),
-      ]);
-
-  Widget _buildStartingAddressField(SemanticColors sem) =>
-      Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        _validatedField(
-            label: 'Private starting address',
-            controller: _originCtrl,
-            hint: 'e.g. 18 Jalan Setapak, Kuala Lumpur',
-            icon: Icons.lock_outline,
+            validator: _validateRate,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            suffix: '/ hour',
+          ),
+          const SizedBox(height: 14),
+          _validatedField(
+            label: '8-hour daily rate',
+            controller: _dailyCtrl,
+            hint: '480.00',
+            icon: Icons.payments_outlined,
             sem: sem,
             validator: (v) =>
-                (v ?? '').trim().isEmpty || (v ?? '').trim().length > 500
-                    ? 'Enter your starting address (max 500 characters)'
-                    : null),
-        const SizedBox(height: 6),
-        _hint('Your starting address stays private.', sem),
-      ]);
+                _validateConnectedRate((v ?? '').trim(), _rateCtrl.text.trim()),
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            suffix: '/ 8 hours',
+          ),
+          const SizedBox(height: 10),
+          _hint('Offer an hourly rate, a daily rate, or both.', sem),
+          const SizedBox(height: 4),
+          _hint('Existing booking quotes stay the same.', sem),
+        ],
+      ),
+      const SizedBox(height: 16),
+      _sectionCard(
+        sem: sem,
+        title: 'Service coverage',
+        subtitle: '',
+        icon: Icons.location_on_outlined,
+        children: [
+          if (widget.loadServiceAreas == null) ...[
+            _validatedField(
+              label: 'Service area',
+              controller: _areaCtrl,
+              hint: 'e.g. Setapak, Kuala Lumpur',
+              icon: Icons.location_on_outlined,
+              sem: sem,
+              validator: (v) =>
+                  (v ?? '').trim().isEmpty || (v ?? '').trim().length > 200
+                  ? 'Enter a service area (max 200 characters)'
+                  : null,
+            ),
+            const SizedBox(height: 14),
+            _buildStartingAddressField(sem),
+          ] else
+            ServiceLocationFields(
+              loadAreas: () async {
+                final areas = await widget.loadServiceAreas!();
+                _coverageOptions = areas;
+                return areas;
+              },
+              multiple: true,
+              compact: true,
+              selected: _coverageAreas,
+              onChanged: (areas) => setState(() => _coverageAreas = areas),
+              pinController: _originPin,
+              enabled: !_saving && !_needsReload,
+              beforePin: _buildStartingAddressField(sem),
+            ),
+        ],
+      ),
+      const SizedBox(height: 16),
+      _sectionCard(
+        sem: sem,
+        title: 'Working hours',
+        subtitle: 'Malaysia time (MYT)',
+        icon: Icons.schedule_outlined,
+        children: [
+          if (_server!.editorWeekly != null)
+            ProviderProfileAvailabilityEditor(
+              base: _server!.editorWeekly!,
+              changes: _weeklyChanges,
+              dates: _unavailableDates,
+              confirmedDates: _server!.confirmedDates,
+              onChanges: (v) => setState(() => _weeklyChanges = v),
+              onDates: (v) => setState(() => _unavailableDates = v),
+              enabled: !_saving && !_needsReload,
+            )
+          else ...[
+            ProviderWorkingHoursSummary(
+              key: ValueKey(_server!.id),
+              slots: _server!.slots,
+            ),
+            TextButton(
+              onPressed: _saving ? null : _reloadConnected,
+              child: const Text('Reload availability'),
+            ),
+          ],
+        ],
+      ),
+      const SizedBox(height: 16),
+      _sectionCard(
+        sem: sem,
+        title: 'Contact & privacy',
+        subtitle: '',
+        icon: Icons.contact_phone_outlined,
+        children: [
+          _validatedField(
+            label: 'Phone',
+            controller: _phoneCtrl,
+            hint: '+60 12-345 6789',
+            icon: Icons.phone_outlined,
+            sem: sem,
+            validator: _validatePhone,
+            keyboardType: TextInputType.phone,
+          ),
+          const SizedBox(height: 6),
+          _hint(
+            _showPhoneToOwners
+                ? 'Required when phone sharing is on.'
+                : 'Optional while phone sharing is off.',
+            sem,
+          ),
+          const SizedBox(height: 14),
+          _validatedField(
+            label: 'Email',
+            controller: _emailCtrl,
+            hint: 'name@example.com',
+            icon: Icons.email_outlined,
+            sem: sem,
+            validator: _validateEmail,
+            keyboardType: TextInputType.emailAddress,
+            readOnly: true,
+          ),
+          const SizedBox(height: 6),
+          _hint('Sign-in email · read only', sem),
+          const SizedBox(height: 16),
+          _buildPrivacyToggle(sem),
+        ],
+      ),
+    ],
+  );
+
+  Widget _buildStartingAddressField(SemanticColors sem) =>
+      ServiceOriginAddressField(
+        controller: _originCtrl,
+        enabled: !_saving && !_needsReload,
+      );
 
   Widget _hint(String text, SemanticColors sem) => Text(
-        text,
-        style: TextStyle(fontSize: 12, height: 1.4, color: sem.textSecondary),
-      );
+    text,
+    style: TextStyle(fontSize: 12, height: 1.4, color: sem.textSecondary),
+  );
 
   Widget _buildProfileIntro(SemanticColors sem) {
     final color = _avatarColors[_avatarColorIndex % _avatarColors.length];
@@ -1227,8 +1460,8 @@ class _ProviderEditProfileScreenState extends State<ProviderEditProfileScreen> {
                         _connected
                             ? _server!.approvalLabel
                             : widget.provider.isVerified
-                                ? 'Verified provider'
-                                : 'Verification pending',
+                            ? 'Verified provider'
+                            : 'Verification pending',
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           color: Colors.white70,
@@ -1290,19 +1523,23 @@ class _ProviderEditProfileScreenState extends State<ProviderEditProfileScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(title,
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: sem.textPrimary,
-                          )),
+                      Text(
+                        title,
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: sem.textPrimary,
+                        ),
+                      ),
                       if (subtitle.isNotEmpty)
-                        Text(subtitle,
-                            style: TextStyle(
-                              fontSize: 12,
-                              height: 1.3,
-                              color: sem.textSecondary,
-                            )),
+                        Text(
+                          subtitle,
+                          style: TextStyle(
+                            fontSize: 12,
+                            height: 1.3,
+                            color: sem.textSecondary,
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -1350,9 +1587,8 @@ class _ProviderEditProfileScreenState extends State<ProviderEditProfileScreen> {
               ),
             ),
             TextButton.icon(
-              onPressed: () => setState(
-                () => _appearanceExpanded = !_appearanceExpanded,
-              ),
+              onPressed: () =>
+                  setState(() => _appearanceExpanded = !_appearanceExpanded),
               icon: Icon(
                 _appearanceExpanded ? Icons.expand_less : Icons.tune,
                 size: 17,
@@ -1371,11 +1607,13 @@ class _ProviderEditProfileScreenState extends State<ProviderEditProfileScreen> {
             TextButton.icon(
               onPressed: _pickAvatar,
               icon: const Icon(Icons.add_photo_alternate_outlined, size: 17),
-              label: Text(_connected
-                  ? 'Photo upload not connected'
-                  : hasImage
-                      ? 'Change photo'
-                      : 'Preview photo'),
+              label: Text(
+                _connected
+                    ? 'Photo upload not connected'
+                    : hasImage
+                    ? 'Change photo'
+                    : 'Preview photo',
+              ),
             ),
           if (hasImage)
             TextButton.icon(
@@ -1384,10 +1622,11 @@ class _ProviderEditProfileScreenState extends State<ProviderEditProfileScreen> {
               label: const Text('Remove photo preview'),
             ),
           _hint(
-              _connected
-                  ? 'Your avatar colour is saved with your profile.'
-                  : 'Color is saved. Photo preview is not saved yet.',
-              sem),
+            _connected
+                ? 'Your avatar colour is saved with your profile.'
+                : 'Color is saved. Photo preview is not saved yet.',
+            sem,
+          ),
         ],
       ],
     );
@@ -1410,11 +1649,14 @@ class _ProviderEditProfileScreenState extends State<ProviderEditProfileScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label,
-            style: TextStyle(
-                color: sem.textPrimary,
-                fontSize: 13,
-                fontWeight: FontWeight.w600)),
+        Text(
+          label,
+          style: TextStyle(
+            color: sem.textPrimary,
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
         const SizedBox(height: 7),
         TextFormField(
           key: ValueKey('profile-$label'),
@@ -1430,8 +1672,9 @@ class _ProviderEditProfileScreenState extends State<ProviderEditProfileScreen> {
                 ? null
                 : Icon(icon, size: 19),
             prefixText: (_connected && label.contains('rate')) ? 'RM ' : null,
-            suffixIcon:
-                readOnly ? const Icon(Icons.lock_outline, size: 17) : null,
+            suffixIcon: readOnly
+                ? const Icon(Icons.lock_outline, size: 17)
+                : null,
             suffixText: suffix,
             counterText: '',
             filled: true,
@@ -1447,11 +1690,14 @@ class _ProviderEditProfileScreenState extends State<ProviderEditProfileScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('About your service',
-            style: TextStyle(
-                color: sem.textPrimary,
-                fontSize: 13,
-                fontWeight: FontWeight.w600)),
+        Text(
+          'About your service',
+          style: TextStyle(
+            color: sem.textPrimary,
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
         const SizedBox(height: 7),
         TextFormField(
           controller: _bioCtrl,
@@ -1465,21 +1711,26 @@ class _ProviderEditProfileScreenState extends State<ProviderEditProfileScreen> {
             filled: true,
             fillColor: sem.surfaceAlt,
           ),
-          buildCounter: (context,
-              {required currentLength, required isFocused, maxLength}) {
-            return Padding(
-              padding: const EdgeInsets.only(top: 4, right: 4),
-              child: Text(
-                '$currentLength / $maxLength',
-                style: TextStyle(
-                  fontSize: 11,
-                  color: currentLength > (maxLength ?? 0) * 0.9
-                      ? Theme.of(context).colorScheme.error
-                      : sem.textTertiary,
-                ),
-              ),
-            );
-          },
+          buildCounter:
+              (
+                context, {
+                required currentLength,
+                required isFocused,
+                maxLength,
+              }) {
+                return Padding(
+                  padding: const EdgeInsets.only(top: 4, right: 4),
+                  child: Text(
+                    '$currentLength / $maxLength',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: currentLength > (maxLength ?? 0) * 0.9
+                          ? Theme.of(context).colorScheme.error
+                          : sem.textTertiary,
+                    ),
+                  ),
+                );
+              },
         ),
       ],
     );
@@ -1489,11 +1740,13 @@ class _ProviderEditProfileScreenState extends State<ProviderEditProfileScreen> {
   Widget _buildServicesChips(SemanticColors sem) {
     final catalog = _connected
         ? _server!.services
-            .map((s) => <String, String>{
+              .map(
+                (s) => <String, String>{
                   'id': s['id'] as String,
-                  'label': s['name'] as String
-                })
-            .toList()
+                  'label': s['name'] as String,
+                },
+              )
+              .toList()
         : _allServices;
     return Wrap(
       spacing: 8,
@@ -1517,9 +1770,7 @@ class _ProviderEditProfileScreenState extends State<ProviderEditProfileScreen> {
           },
           selectedColor: sem.secondarySurface,
           backgroundColor: sem.surfaceAlt,
-          side: BorderSide(
-            color: selected ? sem.secondaryBorder : sem.border,
-          ),
+          side: BorderSide(color: selected ? sem.secondaryBorder : sem.border),
           labelStyle: TextStyle(
             fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
             color: selected
@@ -1536,7 +1787,11 @@ class _ProviderEditProfileScreenState extends State<ProviderEditProfileScreen> {
 
   // Time picker field -------------------------------------------------------
   Widget _buildTimePicker(
-      String label, TimeOfDay value, VoidCallback onTap, SemanticColors sem) {
+    String label,
+    TimeOfDay value,
+    VoidCallback onTap,
+    SemanticColors sem,
+  ) {
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(12),
@@ -1551,8 +1806,10 @@ class _ProviderEditProfileScreenState extends State<ProviderEditProfileScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(label,
-                style: TextStyle(fontSize: 11, color: sem.textSecondary)),
+            Text(
+              label,
+              style: TextStyle(fontSize: 11, color: sem.textSecondary),
+            ),
             Text(
               timeSlotLabel(timeOfDayMinutes(value)),
               style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
@@ -1627,11 +1884,11 @@ class _ProviderEditProfileScreenState extends State<ProviderEditProfileScreen> {
                 Text(
                   _connected
                       ? (_showPhoneToOwners
-                          ? 'Only for accepted or ongoing bookings.'
-                          : 'Off · owners use booking chat.')
+                            ? 'Only for accepted or ongoing bookings.'
+                            : 'Off · owners use booking chat.')
                       : _showPhoneToOwners
-                          ? 'Owners see your phone and can call you.'
-                          : 'Phone hidden. Owners can only contact via in-app chat.',
+                      ? 'Owners see your phone and can call you.'
+                      : 'Phone hidden. Owners can only contact via in-app chat.',
                   style: TextStyle(fontSize: 12, color: sem.textSecondary),
                 ),
               ],
@@ -1671,8 +1928,8 @@ class _ProviderEditProfileScreenState extends State<ProviderEditProfileScreen> {
               _connected
                   ? '${_server!.approvalLabel}. Approval is managed by the platform and cannot be changed here.'
                   : p.isVerified
-                      ? 'Verified provider. Owners see a verified badge on your profile.'
-                      : 'Not verified yet. Contact support to start verification.',
+                  ? 'Verified provider. Owners see a verified badge on your profile.'
+                  : 'Not verified yet. Contact support to start verification.',
               style: TextStyle(fontSize: 12, color: sem.textSecondary),
             ),
           ),

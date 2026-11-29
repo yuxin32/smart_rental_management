@@ -4,7 +4,7 @@ import 'package:web/web.dart' as web;
 /// before any asynchronous backend work. Hosting must also redact query logs.
 Uri? takeRecoveryWebCallback() {
   final uri = Uri.parse(web.window.location.href);
-  if (uri.path == '/auth/recovery') {
+  if (uri.path == '/auth/recovery' || uri.path == '/auth/confirm') {
     web.window.history.replaceState(null, '', '/');
     return uri;
   }
@@ -24,11 +24,15 @@ Uri? takeRecoveryWebCallback() {
   };
   final query = Map<String, dynamic>.from(uri.queryParametersAll)
     ..removeWhere((key, _) => sensitive.contains(key));
-  final authFragment = sensitive.any((key) =>
-      uri.fragment.startsWith('$key=') || uri.fragment.contains('&$key='),);
+  final authFragment = sensitive.any(
+    (key) =>
+        uri.fragment.startsWith('$key=') || uri.fragment.contains('&$key='),
+  );
   if (query.length != uri.queryParametersAll.length || authFragment) {
     final cleaned = uri.replace(
-        queryParameters: query, fragment: authFragment ? '' : uri.fragment,);
+      queryParameters: query,
+      fragment: authFragment ? '' : uri.fragment,
+    );
     web.window.history.replaceState(null, '', cleaned.toString());
   }
   return null;
